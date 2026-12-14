@@ -3169,6 +3169,11 @@ if not st.session_state.get("_app_scripts_injected"):
         transition: border-color 0.12s var(--ease);
     }
     div[data-testid="stFileUploader"]:hover {border-color: var(--acc);}
+    /* Lưới 2 × 2 ô tải file ở Xử lý hàng ngày: 2 ô cùng hàng luôn cao bằng nhau (ô đã chọn file không thấp hơn ô trống bên cạnh) */
+    .st-key-daily_upl [data-testid="stColumn"] > [data-testid="stVerticalBlock"] {height: 100%;}
+    .st-key-daily_upl [data-testid="stColumn"] [data-testid="stElementContainer"]:has(> [data-testid="stFileUploader"]) {
+        flex: 1 1 auto; display: flex; flex-direction: column;}
+    .st-key-daily_upl [data-testid="stFileUploader"] {flex: 1 1 auto;}
     div[data-testid="stFileUploader"] section {background: transparent; border: none;}
     div[data-testid="stFileUploader"] button {
         background: var(--surf) !important; color: var(--tx) !important;
@@ -4664,22 +4669,25 @@ def _render_daily():
 
         st.write("")
         st.markdown('<div class="section-label"><span class="mi">upload_file</span>Tải file lên</div>', unsafe_allow_html=True)
-        with st.container(border=True):
+        with st.container(border=True, key="daily_upl"):
             col_x, col_s = st.columns(2)
             with col_x:
                 xlsx_file = st.file_uploader("File XLSX — Dữ liệu khách (bắt buộc)", type=['xlsx'], key="daily_xlsx")
             with col_s:
                 xls_file = st.file_uploader("File IH — Nguồn ĐK14 (tùy chọn)", type=['xls', 'xlsx'], key="daily_xls")
 
-            visa_file = st.file_uploader(
-                "File Visa — dữ liệu thô date visa (tùy chọn, để tự điền cột 'Thời hạn tạm trú tại VN' trong KBTT)",
-                type=['xlsx'], key="daily_visa")
-
-            arr_file = st.file_uploader(
-                "File Arrival List — đếm khách & phòng Check-in cho Tổng quan (tùy chọn)",
-                type=['pdf', 'xlsx', 'xls', 'csv'], key="daily_arr",
-                help="Cùng file dùng cho công cụ Đếm Khách & Phòng: PDF Arrival List của PMS, hoặc file Excel/CSV "
-                     "có cột số phòng (Rm), Folio#, tên khách và #Gst. Không cần các file khác cũng đếm được.")
+            # Lưới 2 × 2 cùng nhịp với hàng trên; nhãn ngắn cùng mẫu "File … — … (tùy chọn)", giải thích để trong dấu ?
+            col_v, col_a = st.columns(2)
+            with col_v:
+                visa_file = st.file_uploader(
+                    "File Visa — Date visa cho KBTT (tùy chọn)", type=['xlsx'], key="daily_visa",
+                    help="Dữ liệu thô date visa — dùng để tự điền cột 'Thời hạn tạm trú tại VN' trong hồ sơ KBTT.")
+            with col_a:
+                arr_file = st.file_uploader(
+                    "File Arrival List — Đếm Check-in (tùy chọn)", type=['pdf', 'xlsx', 'xls', 'csv'], key="daily_arr",
+                    help="Đếm khách & phòng Check-in cho Tổng quan, cùng cách đếm của công cụ Đếm Khách & Phòng. "
+                         "Nhận PDF Arrival List của PMS, hoặc file Excel/CSV có cột số phòng (Rm), Folio#, tên khách "
+                         "và #Gst. Không cần các file khác cũng đếm được.")
 
         st.write("")
 
