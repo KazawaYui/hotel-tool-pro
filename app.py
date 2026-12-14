@@ -519,6 +519,7 @@ NAT_NORM = {
     "netherland": "NLD - Netherland",
     "netherlandantilles": "NLD - Netherland",
     "newzealand": "NZL - New Zealand",
+    "nga": "RUS - Russia",
     "nhatban": "JPN - Japan",
     "nicaragoa": "NIC - Nicaragua",
     "nicaragua": "NIC - Nicaragua",
@@ -547,6 +548,7 @@ NAT_NORM = {
     "phap": "FRA - France",
     "philippin": "PHL - Philippines",
     "philippine": "PHL - Philippines",
+    "philippines": "PHL - Philippines",
     "poland": "POL - Poland",
     "portugal": "PRT - Portugal",
     "qatar": "QAT - Qatar",
@@ -559,6 +561,7 @@ NAT_NORM = {
     "ruana": "RWA - Rwanda",
     "rumani": "ROU - Romania",
     "russia": "RUS - Russia",
+    "russianfederation": "RUS - Russia",
     "rwanda": "RWA - Rwanda",
     "saintlucia": "LCA - Saint Lucia",
     "sanmarino": "SMR - San Marino",
@@ -648,6 +651,10 @@ def lookup_nat_kbtt(raw):
     if not raw: return ''
     raw = str(raw).strip()
     key = _norm_nat(raw)
+    # "Đức" và "Úc" cùng chuẩn hoá thành "uc" (chữ Đ không có dạng tách dấu nên bị bỏ) → nhìn chữ Đ gốc để phân biệt:
+    # có Đ = Đức (Germany, theo bảng); không có Đ = Úc (Australia). Trước đây khách Úc bị ra "D - Germany".
+    if key == 'uc' and 'đ' not in raw.lower():
+        return NAT_NORM['australia']
     if key in NAT_NORM:
         return NAT_NORM[key]
     # already in CODE - Name form?
@@ -1809,6 +1816,337 @@ def build_dk14(xls_bytes, default_notifier='', default_checkin=None):
 
 
 # ── Regcard PDF builder ───────────────────────────────────────────────────
+# ── Đếm khách + phòng CHECK-IN từ Arrival List (tính năng của Xử lý hàng ngày) ─────────────
+# Cách đếm của công cụ "Đếm Khách & Phòng" (tool HTML riêng) chuyển nguyên sang Python để số liệu khớp nhau:
+#  • gom các dòng cùng Folio thành 1 nhóm = 1 phòng (dòng không có Folio, hoặc Folio = 0, tự thành 1 nhóm riêng);
+#  • số khách của nhóm = giá trị #Gst đầu tiên trong nhóm; không có #Gst thì đếm số dòng tên;
+#  • loại phòng dummy khỏi MỌI số đếm: số phòng toàn chữ số ≥ 9000, hoặc cột Type có "**";
+#  • nhóm không có số phòng (đoàn chưa gán phòng): vẫn tính khách, KHÔNG tính phòng;
+#  • Arrival List không có cột quốc tịch → tách Việt Nam / nước ngoài chỉ dựa vào họ tên, nên mang tính tương đối:
+#    VN = có họ Việt và mọi âm tiết đều là họ / đệm / tên Việt phổ biến · nước ngoài = không có họ Việt (hoặc Mr/Mrs/Ms) ·
+#    chưa rõ = có họ Việt nhưng còn âm tiết lạ, hoặc nhóm lẫn nhiều loại · đoàn = tên có *GROUP*.
+# PDF: đọc đúng khuôn "Arrival List" như tool gốc (cột theo toạ độ, mỗi dòng neo theo số Confirm 5–8 chữ số).
+# Excel/CSV: như tool gốc nhưng chắc hơn ở 3 chỗ — đọc cả cột Type, bỏ dòng không có số phòng/Folio/tên và dòng tổng
+# không thuộc booking nào, so tiêu đề không phân biệt hoa/thường/khoảng trắng. Họ tên có dấu được bỏ dấu trước khi so.
+_CIN_DUMMY_FROM = 9000
+_CIN_UNSET = object()
+_CIN_VN_SURNAMES = frozenset({
+    'NGUYEN', 'TRAN', 'LE', 'PHAM', 'HOANG', 'HUYNH', 'PHAN', 'VU', 'VO', 'DANG', 'BUI', 'DO', 'HO', 'NGO', 'DUONG',
+    'LY', 'TRUONG', 'DINH', 'LUONG', 'MAI', 'TRINH', 'DAM', 'TA', 'CAO', 'CHU', 'LAM', 'DOAN', 'VUONG', 'KHONG',
+    'HA', 'QUACH', 'KIEU', 'TO', 'CHAU', 'LAI', 'THAI', 'TANG', 'LA', 'DIEP', 'DAO', 'TONG', 'NINH', 'LUU',
+    'NGHIEM', 'GIANG', 'CHE', 'LONG', 'TRIEU', 'TU', 'AU', 'GIAP', 'HUA', 'KHUC', 'NHU', 'QUAN', 'QUYEN', 'TAO',
+    'THACH', 'TIEU', 'TRANG', 'UNG', 'VY'
+})
+_CIN_VN_SYLLABLES = frozenset({
+    'AN', 'ANH', 'BAO', 'BANG', 'BICH', 'BINH', 'CAM', 'CAN', 'CANH', 'CAT', 'CHAU', 'CHI', 'CHINH', 'CONG', 'CUC',
+    'CUONG', 'DAN', 'DANG', 'DANH', 'DAO', 'DAT', 'DIEM', 'DIEP', 'DIEU', 'DINH', 'DOAN', 'DUC', 'DUNG', 'DUY',
+    'DUYEN', 'GIA', 'GIANG', 'GIAO', 'HA', 'HAI', 'HAN', 'HANG', 'HANH', 'HAO', 'HAU', 'HIEN', 'HIEU', 'HOA',
+    'HOAI', 'HOAN', 'HOANG', 'HONG', 'HUONG', 'HUNG', 'HUU', 'HUY', 'HUYEN', 'KHA', 'KHAI', 'KHANG', 'KHANH',
+    'KHOA', 'KHOI', 'KHUE', 'KIEM', 'KIET', 'KIEU', 'KIM', 'KY', 'LAM', 'LAN', 'LE', 'LIEM', 'LIEN', 'LINH', 'LOAN',
+    'LOC', 'LONG', 'LUAN', 'LUAT', 'LUC', 'LUU', 'LUYEN', 'LY', 'MAI', 'MANH', 'MINH', 'MY', 'NAM', 'NGA', 'NGAN',
+    'NGHI', 'NGHIA', 'NGOAN', 'NGOC', 'NGUYET', 'NHAN', 'NHAT', 'NHI', 'NHU', 'NHUNG', 'NINH', 'OANH', 'PHAP',
+    'PHAT', 'PHI', 'PHONG', 'PHUC', 'PHUONG', 'PHUOC', 'QUAN', 'QUANG', 'QUE', 'QUOC', 'QUY', 'QUYEN', 'QUYNH',
+    'SANG', 'SINH', 'SON', 'SUONG', 'TAI', 'TAM', 'TAN', 'TANG', 'TAO', 'THA', 'THACH', 'THAI', 'THAN', 'THANG',
+    'THANH', 'THAO', 'THI', 'THIEN', 'THINH', 'THO', 'THOA', 'THOAI', 'THOM', 'THONG', 'THU', 'THUAN', 'THUC',
+    'THUY', 'THUONG', 'TIEN', 'TIN', 'TOAN', 'TRI', 'TRIEU', 'TRINH', 'TRUC', 'TRUNG', 'TRUONG', 'TU', 'TUAN',
+    'TUE', 'TUNG', 'TUOI', 'TUONG', 'TUYEN', 'TUYET', 'TY', 'UYEN', 'VAN', 'VI', 'VIET', 'VIEN', 'VINH', 'VU',
+    'VUONG', 'VY', 'XUAN', 'XUYEN', 'YEN', 'BA', 'MIEN', 'AI', 'BACH', 'NHA', 'SONG', 'HIEP', 'CHIEN'
+})
+_CIN_NATION = {'VN': 'Việt Nam', 'FOREIGN': 'Nước ngoài', 'UNCERTAIN': 'Chưa rõ', 'GROUP': 'Đoàn/Group'}
+# Khuôn PDF "Arrival List" của Aquamarine (toạ độ x theo point, đo từ mép trái trang) — y hệt tool gốc
+_CIN_PDF_COLS = {'room': (30, 71), 'confirm': (71, 113), 'folio': (113, 142), 'name': (142, 237),
+                 'type': (271, 300), 'gst': (595, 620)}
+_CIN_ROW_TOL = 2.6          # chênh lệch dọc tối đa để coi là cùng 1 dòng
+_CIN_NAME_WRAP_BELOW = 11   # cột tên có thể xuống dòng thứ 2 thấp hơn ~10pt
+
+
+def _cin_fold(s):
+    """HOA + bỏ dấu tiếng Việt (Đ → D) để so họ tên."""
+    s = _ud.normalize('NFD', str(s).upper())
+    return ''.join(c for c in s if _ud.category(c) != 'Mn').replace('Đ', 'D')
+
+
+def _cin_classify_name(raw):
+    if not raw:
+        return 'UNCERTAIN'
+    if _re.search(r'\*group\*', raw, _re.I):
+        return 'GROUP'
+    s = _cin_fold(raw).strip()
+    if _re.match(r'(MR|MRS|MS)\.?\s', s):                # "Mr Zafer", "Ms. Mubeccel…" → khách nước ngoài
+        return 'FOREIGN'
+    toks = []
+    for t in s.split():
+        t = t.replace('.', '').replace(',', '')
+        if t in ('', 'MR', 'MRS', 'MS') or _re.fullmatch(r'[0-9]+(Y|YRS|T)', t):   # bỏ danh xưng và tuổi trẻ em (7Y, 10YRS, 2T)
+            continue
+        toks.append(t)
+    if not toks:
+        return 'UNCERTAIN'
+    has_surname = any(t in _CIN_VN_SURNAMES for t in toks)
+    all_known = all(t in _CIN_VN_SURNAMES or t in _CIN_VN_SYLLABLES for t in toks)
+    return 'VN' if has_surname and all_known else ('UNCERTAIN' if has_surname else 'FOREIGN')
+
+
+def _cin_classify_group(names):
+    kinds = {_cin_classify_name(n) for n in names}
+    return kinds.pop() if len(kinds) == 1 else 'UNCERTAIN'
+
+
+def _cin_int(s):
+    """parseInt(s, 10) của JS: lấy số nguyên ở đầu chuỗi; không có thì None (= NaN)."""
+    m = _re.match(r'\s*([+-]?[0-9]+)', s)
+    return int(m.group(1)) if m else None
+
+
+def _cin_is_dummy(room, typ, dummy_from=_CIN_DUMMY_FROM):
+    return bool((room.isascii() and room.isdigit() and int(room) >= dummy_from) or '**' in (typ or ''))
+
+
+def _cin_group(rows):
+    """rows: danh sách dict {room, folio, name, gst, type} (đều là chuỗi) → các nhóm theo Folio, đúng thứ tự xuất hiện."""
+    groups, n_nofolio = {}, 0
+    for r in rows:
+        folio = r.get('folio') or ''
+        if folio in ('', '0'):
+            n_nofolio += 1
+            key = f'NOFOLIO_{n_nofolio}'
+        else:
+            key = f'F_{folio}'
+        g = groups.setdefault(key, {'folio': folio, 'room': '', 'names': [], 'gst': _CIN_UNSET, 'type': ''})
+        g['names'].append(r.get('name') or '(không tên)')
+        if r.get('room') and not g['room']:
+            g['room'] = r['room']
+        if r.get('gst') and g['gst'] is _CIN_UNSET:
+            g['gst'] = _cin_int(r['gst'])      # None (không đọc được số) vẫn "chiếm chỗ": dòng sau không ghi đè — như tool gốc
+        if r.get('type') and not g['type']:
+            g['type'] = r['type']
+    return list(groups.values())
+
+
+def _cin_count(rows, dummy_from=_CIN_DUMMY_FROM):
+    """Đếm theo đúng cách của công cụ Đếm Khách & Phòng. Trả (số liệu, chi tiết từng nhóm)."""
+    total = n_rooms = n_dummy = n_noroom = 0
+    by = {k: {'guests': 0, 'rooms': 0} for k in _CIN_NATION}
+    detail = []
+    for g in _cin_group(rows):
+        room = g['room'].strip()
+        guests = g['gst'] if isinstance(g['gst'], int) else len(g['names'])
+        nation = _cin_classify_group(g['names'])
+        row = {'Phòng': room or '(không có số phòng)', 'Folio#': g['folio'], 'Tên khách': ' / '.join(g['names']),
+               'Số khách': guests, 'Quốc tịch': _CIN_NATION[nation], 'Ghi chú': ''}
+        if _cin_is_dummy(room, g['type'], dummy_from):
+            n_dummy += 1
+            row.update({'Phòng': room or '(trống)', 'Quốc tịch': '—', 'Ghi chú': 'Phòng dummy — đã loại'})
+        else:
+            total += guests
+            by[nation]['guests'] += guests
+            if room:
+                n_rooms += 1
+                by[nation]['rooms'] += 1
+            else:
+                n_noroom += 1
+                row['Ghi chú'] = 'Đoàn/nhóm không gán phòng cụ thể'
+        detail.append(row)
+    return {'total': total, 'rooms': n_rooms, 'dummy': n_dummy, 'noroom': n_noroom, 'by': by}, detail
+
+
+# ── PDF: dựng lại các "mẩu chữ" như getTextContent() của pdf.js (tool gốc dùng pdf.js) từ toạ độ từng ký tự ──
+def _cin_pdf_items(data):
+    try:
+        from pdfminer.pdfpage import PDFPage
+        from pdfminer.pdfinterp import PDFResourceManager, PDFPageInterpreter
+        from pdfminer.converter import PDFPageAggregator
+        from pdfminer.layout import LTChar, LTContainer
+    except ImportError:
+        raise ValueError("Máy chủ chưa cài thư viện đọc PDF (pdfminer.six) — tạm dùng file Excel/CSV của Arrival List.")
+    rsrc = PDFResourceManager()
+    dev = PDFPageAggregator(rsrc, laparams=None)       # không gom bố cục: lấy từng ký tự theo đúng thứ tự vẽ
+    interp = PDFPageInterpreter(rsrc, dev)
+    items = []
+    for pno, page in enumerate(PDFPage.get_pages(io.BytesIO(data)), 1):
+        page.rotate = 0                                    # toạ độ gốc của trang, giống pdf.js khi lấy transform
+        mx0, my0, mx1, my1 = page.mediabox
+        cb = page.cropbox or page.mediabox
+        vx0, vy0, vx1, vy1 = max(mx0, cb[0]), max(my0, cb[1]), min(mx1, cb[2]), min(my1, cb[3])
+        interp.process_page(page)
+        chars = []
+
+        def _walk(o):
+            for ch in o:
+                if isinstance(ch, LTChar):
+                    chars.append(ch)
+                elif isinstance(ch, LTContainer):
+                    _walk(ch)
+        _walk(dev.get_result())
+        cur = None
+
+        def _flush():
+            if cur and cur['str']:
+                items.append({'page': pno, 'x0': cur['x0'], 'top': (vy1 - vy0) - cur['y0'], 'str': cur['str']})
+        for c in chars:
+            t = c.get_text()
+            x, y = c.matrix[4] + mx0, c.matrix[5] + my0          # gốc ký tự (đường chân chữ), toạ độ thật của trang
+            w, fs = c.x1 - c.x0, (c.size or 1.0)
+            if x + w < vx0 or x > vx1 or y < vy0 or y > vy1:      # ngoài vùng trang: pdf.js bỏ qua
+                continue
+            font = (c.fontname, round(fs, 3))
+            if cur is not None and font != cur['font']:           # đổi font / cỡ chữ: pdf.js tách mẩu mới
+                _flush(); cur = None
+            if not t.strip():                                     # dấu cách không thêm vào chữ; khoảng trống tính ở ký tự sau
+                continue
+            if cur is not None:
+                dx, dy = x - cur['end'], y - cur['y']
+                if dx < -0.2 * fs or abs(dy) > fs or dx > 0.6 * fs:   # lùi lại / sang dòng / cách xa → mẩu mới
+                    _flush(); cur = None
+                else:
+                    if dx > 0.102 * fs and not cur['str'].endswith(' '):
+                        cur['str'] += ' '                         # khoảng hở vừa phải → 1 dấu cách
+                    if abs(dy) > 0.25 * fs:                       # lệch dòng nhẹ → pdf.js vẫn tách mẩu mới
+                        _flush(); cur = None
+            if cur is None:
+                cur = {'x0': x, 'y0': y, 'str': '', 'font': font}
+            cur['str'] += t
+            cur['end'], cur['y'] = x + w, y
+        _flush()
+    return items
+
+
+def _cin_pdf_rows(items):
+    """buildArrRows của tool gốc: mỗi số Confirm (5–8 chữ số) ở cột Confirm là 1 dòng; lấy các cột theo toạ độ."""
+    pages = {}
+    for it in items:
+        pages.setdefault(it['page'], []).append(it)
+    rows = []
+    for pn in sorted(pages):
+        its = pages[pn]
+        C = _CIN_PDF_COLS
+        for a in [i for i in its if C['confirm'][0] <= i['x0'] < C['confirm'][1]
+                  and _re.fullmatch(r'[0-9]{5,8}', i['str'].strip())]:
+            top = a['top']
+
+            def near(rng, below=0):
+                return [i for i in its if rng[0] <= i['x0'] < rng[1]
+                        and -_CIN_ROW_TOL <= i['top'] - top <= _CIN_ROW_TOL + below and i['str'].strip()]
+            gst = [i for i in near(C['gst']) if _re.fullmatch(r'[0-9]+', i['str'].strip())]
+            rows.append({
+                'room': ''.join(i['str'].strip() for i in near(C['room'])).strip(),
+                'folio': ''.join(i['str'].strip() for i in near(C['folio'])).strip(),
+                'name': ' '.join(i['str'].strip() for i in sorted(near(C['name'], _CIN_NAME_WRAP_BELOW),
+                                                                  key=lambda i: (i['top'], i['x0']))).strip(),
+                'type': ''.join(i['str'].strip() for i in near(C['type'])).strip(),
+                'gst': gst[0]['str'].strip() if gst else '',
+            })
+    return rows
+
+
+def _cin_col(low, exact=(), contains=(), skip=()):
+    """Tìm cột theo tiêu đề (đã chuẩn hoá): ưu tiên khớp nguyên chữ, sau đó khớp một phần."""
+    for e in exact:
+        if e in low:
+            return low.index(e)
+    for c in contains:
+        for i, h in enumerate(low):
+            if c in h and not any(s in h for s in skip):
+                return i
+    return -1
+
+
+def _cin_table_rows(df):
+    """Bảng Excel/CSV (đọc header=None) → (rows, ngày đến nếu cả file chỉ có 1 ngày, có cột #Gst không)."""
+    cells = lambda i: [str(v).strip() if pd.notna(v) else '' for v in df.iloc[i]]
+    nz = lambda c: _re.sub(r'\s+', '', c.lower())          # "# Gst" = "#Gst", "Conf #" = "Conf#"
+    hdr = next((i for i in range(min(10, len(df))) if 'conf#' in [nz(c) for c in cells(i)]), None)
+    if hdr is None:   # như tool gốc: dòng đầu tiên có từ 3 ô có chữ trở lên
+        hdr = next((i for i in range(len(df)) if sum(1 for c in cells(i) if c) >= 3), None)
+    if hdr is None:
+        raise ValueError("Không tìm thấy dòng tiêu đề trong file.")
+    low = [nz(c) for c in cells(hdr)]
+    c_room = _cin_col(low, exact=('rm', 'room', 'rm#', 'room#', 'roomno', 'roomno.', 'sốphòng', 'sophong', 'phòng'),
+                      contains=('room', 'sốphòng', 'sophong'))
+    c_gst = _cin_col(low, exact=('#gst', 'gst', '#guests', 'guests', '#pax', 'pax', 'sốkhách', 'sokhach'),
+                     contains=('#gst', '#pax'))
+    c_folio = _cin_col(low, contains=('folio',))
+    c_name = _cin_col(low, exact=('name', 'guestname', 'tênkhách', 'tenkhach', 'họtên', 'hoten', 'tên'),
+                      contains=('name', 'tên'), skip=('company', 'rate', 'agent', 'group'))
+    c_type = _cin_col(low, exact=('type', 'rmtype', 'roomtype'))
+    c_conf = _cin_col(low, exact=('conf#', 'confirm', 'confirm#', 'confirmation'))
+    c_arr = _cin_col(low, exact=('arrival', 'arr', 'arrivaldate'))
+    if c_room < 0:
+        raise ValueError("Không tìm thấy cột số phòng (Rm / Room) trong file.")
+    rows, days, cur_conf = [], set(), None
+    for _, r in df.iloc[hdr + 1:].iterrows():
+        cell = lambda c: r.iloc[c] if c >= 0 else None
+        room, folio, name = _fmt_room(cell(c_room)), _fmt_room(cell(c_folio)), _txt(cell(c_name))
+        if not (room or folio or name):
+            continue                                  # dòng trống / chỉ có ghi chú
+        if c_conf >= 0:
+            own = _txt(cell(c_conf))
+            cur_conf = own or cur_conf
+            if cur_conf is None or (not own and not (room or folio)):
+                continue                              # dòng phụ trước booking đầu tiên, hoặc dòng tổng cuối bảng
+        g = cell(c_gst)
+        gst = '' if (g is None or (not isinstance(g, str) and (pd.isna(g) or g == 0)) or not str(g).strip()) else str(g).strip()
+        typ = _txt(cell(c_type))
+        rows.append({'room': room, 'folio': folio, 'name': name, 'gst': gst, 'type': typ})
+        if c_arr >= 0 and not _cin_is_dummy(room, typ):
+            d = _fix_date(cell(c_arr))
+            if d is not None:
+                days.add(d.date())
+    return rows, (next(iter(days)) if len(days) == 1 else None), c_gst >= 0
+
+
+def count_checkin_file(filename, data):
+    """Đếm Check-in từ Arrival List (PDF / XLSX / XLS / CSV). Trả (số liệu tổng hợp để lưu, chi tiết từng nhóm).
+    Số liệu tổng hợp KHÔNG có tên khách — được ghi vào file tiến độ trong ngày để hiện ở Tổng quan."""
+    ext = filename.lower().rsplit('.', 1)[-1]
+    arr_day, has_gst = None, True
+    if ext == 'pdf':
+        try:
+            items = _cin_pdf_items(data)
+        except Exception as e:
+            if 'pdfminer' in str(e):
+                raise
+            raise ValueError("Không đọc được file PDF (file hỏng hoặc có mật khẩu) — thử xuất lại PDF, "
+                             "hoặc dùng file Excel/CSV của Arrival List.") from e
+        if not items:
+            raise ValueError("PDF không có chữ đọc được (có thể là bản scan) — dùng file Excel/CSV của Arrival List.")
+        if not any(_re.search(r'ARRIVAL LIST|DANH SÁCH KH', i['str'], _re.I) or '#Gst' in i['str'] for i in items):
+            raise ValueError("Không nhận ra đây là PDF Arrival List chuẩn của Aquamarine — kiểm tra lại file, "
+                             "hoặc xuất sang Excel rồi tải lên.")
+        rows = _cin_pdf_rows(items)
+        if not rows:
+            raise ValueError("Nhận ra PDF Arrival List nhưng không lấy được dòng khách nào — mẫu PDF có thể đã đổi.")
+    elif ext in ('xlsx', 'xls', 'csv'):
+        try:
+            if ext == 'csv':
+                try:
+                    df = pd.read_csv(io.BytesIO(data), header=None, dtype=object, encoding='utf-8-sig')
+                except UnicodeDecodeError:
+                    df = pd.read_csv(io.BytesIO(data), header=None, dtype=object, encoding='latin-1')
+            else:
+                df = pd.read_excel(io.BytesIO(data), header=None, dtype=object)
+        except Exception as e:
+            raise ValueError(f"Không đọc được file {ext.upper()} (file hỏng hoặc sai định dạng).") from e
+        if df.empty:
+            raise ValueError("File không có dữ liệu.")
+        rows, arr_day, has_gst = _cin_table_rows(df)
+    else:
+        raise ValueError("Định dạng chưa hỗ trợ — dùng .pdf, .xlsx, .xls hoặc .csv.")
+    stats, detail = _cin_count(rows)
+    stats.update({'source': ext, 'lines': len(rows), 'method': 'gst' if has_gst else 'names',
+                  'arr_date': arr_day.isoformat() if arr_day else None,
+                  'day': today_vn().isoformat(), 'time': now_vn().strftime('%H:%M')})
+    return stats, detail
+
+
+def checkin_detail_xlsx(detail):
+    """Bảng chi tiết từng phòng → file Excel (như nút "Xuất Excel" của tool gốc)."""
+    buf = io.BytesIO()
+    pd.DataFrame(detail, columns=['Phòng', 'Folio#', 'Tên khách', 'Số khách', 'Quốc tịch', 'Ghi chú']).to_excel(
+        buf, index=False, sheet_name='Chi tiết')
+    return buf.getvalue()
+
+
 @st.cache_resource
 def load_regcard_template():
     path = os.path.join(os.path.dirname(__file__), 'tmpl_regcard.b64')
@@ -2739,7 +3077,7 @@ if not st.session_state.get("_app_scripts_injected"):
     .tan-hero-lab {font-size: var(--fs-sm); font-weight: 600; opacity: .88;}
     .tan-hero-val {font-size: var(--fs-3xl); font-weight: 700; letter-spacing: -.04em; line-height: 1; margin-top: .35rem;}
     .tan-hero-sub {font-size: var(--fs-sm); opacity: .85; font-weight: 400; margin-top: .45rem;}
-    .tan-hero-split {display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 1rem;
+    .tan-hero-split {display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto; gap: 1rem;   /* Check-in, Check-out rộng theo chữ (mỗi dòng QT/VN không bị gãy) */
         margin-top: .9rem; padding-top: .75rem; border-top: 1px solid rgba(255,255,255,.22);}
     @container (max-width: 470px) {.tan-hero-split {grid-template-columns: repeat(2, minmax(0, 1fr));}}
     .tan-hero-ks {font-size: var(--fs-sm); opacity: .8; font-weight: 400; margin-top: 1px; overflow-wrap: anywhere;}
@@ -2831,6 +3169,11 @@ if not st.session_state.get("_app_scripts_injected"):
         transition: border-color 0.12s var(--ease);
     }
     div[data-testid="stFileUploader"]:hover {border-color: var(--acc);}
+    /* Lưới 2 × 2 ô tải file ở Xử lý hàng ngày: 2 ô cùng hàng luôn cao bằng nhau (ô đã chọn file không thấp hơn ô trống bên cạnh) */
+    .st-key-daily_upl [data-testid="stColumn"] > [data-testid="stVerticalBlock"] {height: 100%;}
+    .st-key-daily_upl [data-testid="stColumn"] [data-testid="stElementContainer"]:has(> [data-testid="stFileUploader"]) {
+        flex: 1 1 auto; display: flex; flex-direction: column;}
+    .st-key-daily_upl [data-testid="stFileUploader"] {flex: 1 1 auto;}
     div[data-testid="stFileUploader"] section {background: transparent; border: none;}
     div[data-testid="stFileUploader"] button {
         background: var(--surf) !important; color: var(--tx) !important;
@@ -3594,10 +3937,11 @@ if not st.session_state.get("_app_scripts_injected"):
                 f'<div class="bs-v{_mut}">{"—" if value is None else value}</div></div>')
 
     _g_stay = (_g_sum.get('dk14') or {}).get('stay') or {}   # số khách lấy từ ĐK14 (IH)
+    _g_cin = _g_sum.get('checkin') or {}                     # số khách Check-in đếm từ Arrival List (cùng số với Tổng quan)
     _g_cells = (_g_cell('KHÁCH LƯU TRÚ', _g_stay.get('total'))
                 + _g_cell('QUỐC TẾ', _g_stay.get('intl'))
                 + _g_cell('VIỆT NAM', _g_stay.get('vn'))
-                + _g_cell('CHECK-IN HÔM NAY', None)
+                + _g_cell('CHECK-IN HÔM NAY', _g_cin.get('total') if _g_cin.get('day') == today_vn().isoformat() else None)
                 + _g_cell('VIỆC CHƯA XONG', _g_todo, 'warn' if _g_todo else ''))
 
     for _ph, _val in (
@@ -3976,6 +4320,7 @@ def _render_dashboard():
     _shift = ('Ca sáng' if 6 <= _now.hour < 14 else 'Ca chiều' if 14 <= _now.hour < 22 else 'Ca đêm')
 
     _d = st.session_state.get('daily_results')
+    _d_done = bool(_d and (_d.get('has_xlsx') or _d.get('has_dk14')))   # đã ra file hồ sơ (không tính lần chỉ đếm Check-in)
     _rc = st.session_state.get('rc_results')
     # Tiến độ đã lưu trên đĩa cho HÔM NAY — còn nguyên dù tải lại trang hoặc
     # công cụ đó được chạy ở 1 phiên/tab khác trước đó trong ngày.
@@ -4010,14 +4355,38 @@ def _render_dashboard():
     # Số khách + phòng ở thẻ HERO lấy từ file ĐK14 (IH) — là danh sách khách thực
     # tế đang ở và sắp trả phòng, chính xác hơn số đếm từ file XLSX (ARR ngày cũ,
     # khách trong đó đã nằm sẵn trong IH). XLSX vẫn dùng cho kiểm tra dữ liệu,
-    # cảnh báo, visa ở các thẻ khác. Check-in chưa có nguồn nên để trống.
+    # cảnh báo, visa ở các thẻ khác. Check-in lấy từ Arrival List (Xử lý hàng ngày).
     _cnt = (_d or {}).get('dk14_stats') or (_p_daily.get('summary') or {}).get('dk14')
     _cnt_live = bool((_d or {}).get('dk14_stats'))
+    # Check-in: đếm từ Arrival List ở Xử lý hàng ngày (cách đếm của công cụ Đếm Khách & Phòng). Chỉ nhận số đếm
+    # TRONG HÔM NAY — tab để mở qua đêm không được hiện số của hôm qua.
+    _cin = (_d or {}).get('checkin') or (_p_daily.get('summary') or {}).get('checkin')
+    if _cin and _cin.get('day') != today_vn().isoformat():
+        _cin = None
 
     def _hero_cell(label, val, sub=''):
+        # số luôn dính với đơn vị ("27 phòng"): ô hẹp (điện thoại) chỉ xuống dòng ở chỗ khác, không tách "27 / phòng"
+        sub = sub.replace(' khách', ' khách').replace(' phòng', ' phòng')
         _s = f'<div class="tan-hero-ks">{sub}</div>' if sub else ''
         return (f'<div><div class="tan-hero-k">{label}</div>'
                 f'<div class="tan-hero-v">{"—" if val is None else val}</div>{_s}</div>')
+
+    def _cin_cell():
+        _lab = '<span class="mi">key</span> Check-in'
+        if not _cin:
+            return _hero_cell(_lab, None, 'tải Arrival List ở Xử lý hàng ngày')
+        _by = _cin.get('by') or {}
+        _g = lambda k: _by.get(k) or {'guests': 0, 'rooms': 0}
+        _ln = [f"QT {_g('FOREIGN')['guests']} khách · {_g('FOREIGN')['rooms']} phòng",
+               f"VN {_g('VN')['guests']} khách · {_g('VN')['rooms']} phòng"]
+        for _k, _t in (('GROUP', 'Đoàn'), ('UNCERTAIN', 'Chưa rõ')):
+            if _g(_k)['guests'] or _g(_k)['rooms']:
+                _ln.append(f"{_t} {_g(_k)['guests']} khách" + (f" · {_g(_k)['rooms']} phòng" if _g(_k)['rooms'] else ''))
+        _ln.append(f"Tổng {_cin['rooms']} phòng")
+        _ad = _cin.get('arr_date')
+        if _ad and _ad != today_vn().isoformat():
+            _ln.append(f"⚠ file ngày {datetime.date.fromisoformat(_ad):%d/%m}")
+        return _hero_cell(_lab, _cin['total'], '<br>'.join(_ln))
 
     # ── HÀNG 1: thẻ HERO + 2 ô số liệu nằm ngang xếp chồng ──
     # Cả 3 là HTML thuần nên đặt chung 1 khối lưới CSS (.tan-row1): hero và cụm ô số liệu luôn cao bằng
@@ -4043,7 +4412,7 @@ def _render_dashboard():
             '<div class="tan-hero-split">'
             + _hero_cell('<span class="mi">public</span> Quốc tế', _stay['intl'], f"{_stay['intl_rooms']} phòng")
             + _hero_cell('<span class="mi">flag</span> Việt Nam', _stay['vn'], f"{_stay['vn_rooms']} phòng")
-            + _hero_cell('<span class="mi">key</span> Check-in', None)
+            + _cin_cell()
             + _hero_cell('<span class="mi">logout</span> Check-out', _cout['total'],
                          f"QT {_cout['intl']} khách · {_cout['intl_rooms']} phòng<br>"
                          f"VN {_cout['vn']} khách · {_cout['vn_rooms']} phòng<br>"
@@ -4059,7 +4428,7 @@ def _render_dashboard():
             '<div class="tan-hero-split">'
             '<div><div class="tan-hero-k"><span class="mi">public</span> Quốc tế</div><div class="tan-hero-v">—</div></div>'
             '<div><div class="tan-hero-k"><span class="mi">flag</span> Việt Nam</div><div class="tan-hero-v">—</div></div>'
-            '<div><div class="tan-hero-k"><span class="mi">key</span> Check-in</div><div class="tan-hero-v">—</div></div>'
+            + _cin_cell() +
             '<div><div class="tan-hero-k"><span class="mi">logout</span> Check-out</div><div class="tan-hero-v">—</div></div>'
             '</div></div>')
 
@@ -4092,8 +4461,9 @@ def _render_dashboard():
     with _r2a:
         with st.container(border=True, height="stretch", key='dash_tasks'):
             _tasks = [
-                ("Xử lý hàng ngày (KBTT · VNM · ĐK14)", _d is not None or _p_daily.get('done'),
-                 "daily", None if _d else _p_daily.get('time')),
+                # chỉ đếm Check-in (không có file khách / IH) chưa tính là đã xử lý hàng ngày
+                ("Xử lý hàng ngày (KBTT · VNM · ĐK14)", _d_done or _p_daily.get('done'),
+                 "daily", None if _d_done else _p_daily.get('time')),
                 ("Regcard + file ARR", _rc is not None or _p_regcard.get('done'),
                  "regcard", None if _rc else _p_regcard.get('time')),
             ]
@@ -4223,7 +4593,13 @@ def _daily_bar(bar_box, _dr):
     if _dr.get('has_dk14'):
         _n_w = sum(1 for t, *_ in (_dr.get('dk14_issues') or []) if t == 'warn')
         _chips.append(('warn', f'ĐK14: {_n_w} cần xem') if _n_w else ('ok', 'ĐK14 sạch'))
+    if _dr.get('checkin_file'):
+        _chips.append(('ok', f"Check-in {_dr['checkin']['total']} khách") if _dr.get('checkin')
+                      else ('err', 'Check-in: không đọc được'))
     with bar_box:
+        if not _dr.get('files'):      # chỉ đếm Check-in: không có file hồ sơ nào để tải
+            st.markdown(_flow_status('Xử lý hoàn tất', _chips), unsafe_allow_html=True)
+            return
         _c1, _c2, _c3 = st.columns([3.4, 1.4, 1.6], vertical_alignment="center")
         _c1.markdown(_flow_status('Xử lý hoàn tất', _chips), unsafe_allow_html=True)
         with _c2:
@@ -4249,7 +4625,8 @@ def _render_daily():
     _scroll_top = False
     with head_box:
         st.markdown('<div class="tan-h1">Xử lý hàng ngày</div>'
-                    '<div class="tan-h1sub">Tải file khách và file IH, kiểm tra dữ liệu rồi tải về KBTT · VNM · ĐK14</div>',
+                    '<div class="tan-h1sub">Tải file khách và file IH, kiểm tra dữ liệu rồi tải về KBTT · VNM · ĐK14 '
+                    '· đếm Check-in từ Arrival List</div>',
                     unsafe_allow_html=True)
     with form_box:
         st.markdown('<div class="section-label"><span class="mi">settings</span>Cài đặt</div>', unsafe_allow_html=True)
@@ -4292,20 +4669,30 @@ def _render_daily():
 
         st.write("")
         st.markdown('<div class="section-label"><span class="mi">upload_file</span>Tải file lên</div>', unsafe_allow_html=True)
-        with st.container(border=True):
+        with st.container(border=True, key="daily_upl"):
             col_x, col_s = st.columns(2)
             with col_x:
                 xlsx_file = st.file_uploader("File XLSX — Dữ liệu khách (bắt buộc)", type=['xlsx'], key="daily_xlsx")
             with col_s:
                 xls_file = st.file_uploader("File IH — Nguồn ĐK14 (tùy chọn)", type=['xls', 'xlsx'], key="daily_xls")
 
-            visa_file = st.file_uploader(
-                "File Visa — dữ liệu thô date visa (tùy chọn, để tự điền cột 'Thời hạn tạm trú tại VN' trong KBTT)",
-                type=['xlsx'], key="daily_visa")
+            # Lưới 2 × 2 cùng nhịp với hàng trên; nhãn ngắn cùng mẫu "File … — … (tùy chọn)", giải thích để trong dấu ?
+            col_v, col_a = st.columns(2)
+            with col_v:
+                visa_file = st.file_uploader(
+                    "File Visa — Date visa cho KBTT (tùy chọn)", type=['xlsx'], key="daily_visa",
+                    help="Dữ liệu thô date visa — dùng để tự điền cột 'Thời hạn tạm trú tại VN' trong hồ sơ KBTT.")
+            with col_a:
+                arr_file = st.file_uploader(
+                    "File Arrival List — Đếm Check-in (tùy chọn)", type=['pdf', 'xlsx', 'xls', 'csv'], key="daily_arr",
+                    help="Đếm khách & phòng Check-in cho Tổng quan, cùng cách đếm của công cụ Đếm Khách & Phòng. "
+                         "Nhận PDF Arrival List của PMS, hoặc file Excel/CSV có cột số phòng (Rm), Folio#, tên khách "
+                         "và #Gst. Không cần các file khác cũng đếm được.")
 
         st.write("")
 
-        if st.button("Bắt đầu xử lý", icon=":material/bolt:", type="primary", disabled=(xlsx_file is None and xls_file is None), use_container_width=True):
+        if st.button("Bắt đầu xử lý", icon=":material/bolt:", type="primary",
+                     disabled=(xlsx_file is None and xls_file is None and arr_file is None), use_container_width=True):
             with st.spinner("Đang xử lý..."):
                 try:
                     progress = st.progress(0, text="Bắt đầu...")
@@ -4316,6 +4703,7 @@ def _render_daily():
                     conv = 0; gks_cnt = 0; gbl_cnt = 0
                     df = None; df_intl = None; df_vn = None
                     visa_map = {}; visa_unmatched = []; visa_source = None
+                    cin_stats = cin_detail = cin_err = None
                     kbtt_invalid_ids = []; vnm_ward_unmatched = []; dk14_skipped = []; cnt_report = []
                     # Đọc file visa (nếu có) → map tên → date visa
                     if visa_file is not None:
@@ -4389,6 +4777,14 @@ def _render_daily():
                         for _ofn, _ofb in out_files.items():
                             zf.writestr(_ofn, _ofb)
 
+                    # ── Đếm Check-in từ Arrival List (độc lập: lỗi ở đây không làm hỏng các file hồ sơ ở trên) ──
+                    if arr_file is not None:
+                        progress.progress(95, text="Đếm khách & phòng Check-in...")
+                        try:
+                            cin_stats, cin_detail = count_checkin_file(arr_file.name, arr_file.getvalue())
+                        except Exception as _ce:
+                            cin_err = str(_ce)
+
                     progress.progress(100, text="Hoàn tất!")
                     progress.empty()
 
@@ -4396,13 +4792,16 @@ def _render_daily():
                     _daily = {'files_made': files_made, 'zip': zip_buf.getvalue(),
                               'files': out_files, 'rate': rate,
                               'used': {'rate': rate, 'date': date_str, 'notifier': dk_notifier,
-                                       'files': [_f.name for _f in (xlsx_file, xls_file, visa_file) if _f is not None]},
+                                       'files': [_f.name for _f in (xlsx_file, xls_file, visa_file, arr_file) if _f is not None]},
                               'date_str': date_str, 'has_xlsx': has_xlsx, 'has_dk14': has_dk14,
                               'dk14_count': dk_count if has_dk14 else None, 'dk14_skipped': dk14_skipped,
                               'dk14_issues': dk14_issues if has_dk14 else [],
                               'dk14_map': dk14_map if has_dk14 else None,
                               'dk14_stats': dk14_stats if has_dk14 else None,
-                              'cnt_report': cnt_report}
+                              'cnt_report': cnt_report,
+                              'checkin_file': arr_file.name if arr_file is not None else None,
+                              'checkin': cin_stats, 'checkin_err': cin_err, 'checkin_detail': cin_detail,
+                              'checkin_xlsx': checkin_detail_xlsx(cin_detail) if cin_detail else None}
                     if has_xlsx:
                         unknown_nats = []
                         for q in df_intl.get('QUỐC TỊCH', pd.Series([], dtype=str)).dropna().unique():
@@ -4450,6 +4849,19 @@ def _render_daily():
                     _scroll_top = True
 
                     def _mark_daily_done(state, _daily=_daily, has_xlsx=has_xlsx, has_dk14=has_dk14):
+                        _prev = ((state.get('tasks') or {}).get('daily') or {})
+                        _prev_sum = _prev.get('summary') or {}
+                        # Số Check-in (Arrival List) — chỉ số tổng hợp, không tên khách. Lần chạy không kèm
+                        # Arrival List không được làm mất số đã đếm trước đó trong ngày.
+                        _cin = _daily.get('checkin') or _prev_sum.get('checkin')
+                        if not (has_xlsx or has_dk14):
+                            # Chỉ đếm Check-in: KHÔNG tính là đã chạy Xử lý hàng ngày (chưa có file KBTT/VNM/ĐK14),
+                            # giữ nguyên trạng thái + số liệu của lần chạy trước, chỉ cập nhật Check-in.
+                            task = dict(_prev)
+                            if _cin:
+                                task['summary'] = dict(_prev_sum, checkin=_cin)
+                            state.setdefault('tasks', {})['daily'] = task
+                            return
                         task = {'done': True, 'time': now_vn().strftime('%H:%M:%S'),
                                 'has_xlsx': has_xlsx, 'has_dk14': has_dk14}
                         summary = None
@@ -4470,6 +4882,8 @@ def _render_daily():
                             ((state.get('tasks') or {}).get('daily') or {}).get('summary') or {}).get('dk14')
                         if dk:
                             summary = dict(summary or {}, dk14=dk)
+                        if _cin:
+                            summary = dict(summary or {}, checkin=_cin)
                         if summary is not None:
                             task['summary'] = summary
                         state.setdefault('tasks', {})['daily'] = task
@@ -4624,7 +5038,46 @@ def _render_daily():
             else:
                 st.success("ĐK14: không phát hiện vấn đề nào trong dữ liệu nguồn.", icon=":material/check_circle:")
 
-        st.markdown("**File đã tạo:** " + " · ".join(_dr['files_made']))
+        # ── Check-in từ Arrival List (cách đếm của công cụ Đếm Khách & Phòng) ──
+        if _dr.get('checkin_file'):
+            st.write("")
+            st.markdown('<div class="section-label"><span class="mi">key</span>Check-in hôm nay (Arrival List)</div>',
+                        unsafe_allow_html=True)
+            _ci = _dr.get('checkin')
+            if not _ci:
+                st.error(f"Không đếm được Check-in từ file **{_dr['checkin_file']}**: {_dr.get('checkin_err')}",
+                         icon=":material/error:")
+            else:
+                st.success(f"Đã lên ô **Check-in** ở Tổng quan: **{_ci['total']}** khách · **{_ci['rooms']}** phòng.",
+                           icon=":material/check_circle:")
+                _k1, _k2, _k3, _k4 = st.columns(4)
+                _k1.metric("Tổng khách", _ci['total'])
+                _k2.metric("Phòng hợp lệ", _ci['rooms'])
+                _k3.metric("Phòng dummy đã loại", _ci['dummy'])
+                _k4.metric("Đoàn/dòng chưa có phòng", _ci['noroom'])
+                _nat = [{'Quốc tịch': _CIN_NATION[_k], 'Số khách': _v['guests'], 'Số phòng': _v['rooms']}
+                        for _k, _v in _ci['by'].items() if _v['guests'] or _v['rooms']]
+                if _nat:
+                    st.dataframe(pd.DataFrame(_nat), use_container_width=True, hide_index=True)
+                _ad = _ci.get('arr_date')
+                if _ad and _ad != today_vn().isoformat():
+                    st.warning(f"Ngày đến trong file là **{datetime.date.fromisoformat(_ad):%d/%m/%Y}**, không phải hôm nay "
+                               "— ô Check-in ở Tổng quan đang hiện số của ngày đó.", icon=":material/event_busy:")
+                st.caption(("Đếm khách theo cột #Gst (không phải theo số dòng tên)" if _ci.get('method') == 'gst'
+                            else "File không có cột #Gst — đếm khách theo số dòng tên của mỗi phòng")
+                           + f" · đọc {_ci.get('lines', 0)} dòng từ file {str(_ci.get('source', '')).upper()}"
+                           + " · quốc tịch tách theo họ tên nên chỉ mang tính tương đối, dòng “Chưa rõ” nên kiểm tra lại.")
+                _det = _dr.get('checkin_detail') or []
+                with st.expander(f"Chi tiết từng phòng ({len(_det)} dòng)", icon=":material/list_alt:", expanded=False):
+                    st.dataframe(pd.DataFrame(_det), use_container_width=True, hide_index=True)
+                    if _dr.get('checkin_xlsx'):
+                        st.download_button("Tải chi tiết (Excel)", data=_dr['checkin_xlsx'], icon=":material/download:",
+                                           file_name=f"dem_khach_phong_{_dr['date_str']}.xlsx",
+                                           mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                           key="dl_checkin_detail", on_click="ignore")
+
+        if _dr['files_made']:
+            st.markdown("**File đã tạo:** " + " · ".join(_dr['files_made']))
 
 if st.session_state.menu == "daily":
     _render_daily()
