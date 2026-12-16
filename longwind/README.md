@@ -22,7 +22,8 @@ Yêu cầu WebGL 2. Không có thì game hiện màn hình "Hãy bật WebGL 2 v
 | `?spawn=1..4\|gate\|overview` | Điểm xuất phát: 4 sân bay, Thiên Môn, toàn cảnh |
 | `?t=17.5` | Giờ trong ngày |
 | `?lang=vi\|en\|zh` | Ngôn ngữ |
-| `?debug=0` | Ẩn bảng dev |
+| `?debug=0` | Ẩn bảng dev (trên điện thoại bảng dev tắt sẵn; `?debug=1` để bật) |
+| `?touch=1\|0` | Bật / tắt hẳn nút cảm ứng (mặc định: tự bật trên màn hình cảm ứng) |
 | `?ui=0` | Ẩn overlay |
 | `?mode=fighter\|hybrid\|mech` | Dạng xuất phát |
 | `?cam=cockpit\|far\|orbit` | Camera xuất phát |
@@ -50,6 +51,22 @@ Yêu cầu WebGL 2. Không có thì game hiện màn hình "Hãy bật WebGL 2 v
 
 Tab (bản đồ) và M (âm thanh) chỉ hiện thông báo; có ở giai đoạn 5 và 6.
 
+### Điện thoại / máy tính bảng
+
+Nút cảm ứng tự hiện trên thiết bị có màn hình cảm ứng làm con trỏ chính (hoặc ngay lần chạm đầu tiên trên laptop cảm ứng). Nên xoay ngang máy.
+
+| Vùng | Tác dụng |
+|---|---|
+| Nửa trái, chạm ở đâu cần gạt hiện ở đó | Kéo lên/xuống: ngóc/chúc mũi · sang ngang: nghiêng rẽ (có vùng chết ở giữa) |
+| Thanh dọc sát mép phải | Ga tuyệt đối 0–100 % (kéo lên để cất cánh); khi đang bay hành trình thì đặt tốc độ hành trình |
+| Lên / Xuống (giữ) | Bay thẳng đứng như Space / Z |
+| Đốt sau (giữ) | Như Shift; vạch sáng dưới nút là năng lượng (đỏ = đang khóa chờ hồi) |
+| Phanh (giữ) | Phanh gió |
+| Né trái / Né phải | Lộn tránh (Q / E) |
+| Hàng nút trên | Biến hình · Hành trình · Hạ cánh (sáng viền khi đang bật) · Camera · Hướng dẫn · Toàn màn hình (chỉ hiện khi trình duyệt cho phép) |
+
+Chế độ chất lượng "auto" chọn Smooth trên thiết bị cảm ứng, Balanced trên máy tính; đổi bằng `?q=balanced`.
+
 ## Mecha và vật lý bay
 
 | Dạng | Tốc độ tối đa (đốt sau) | Đặc điểm |
@@ -75,9 +92,9 @@ src/
   camera/    Chase camera (4 chế độ), spectator camera (debug)
   mech/      Nạp GLB, vật liệu sơn, biến hình, lửa động cơ, vệt hơi, dải lụa
   flight/    Thông số 3 dạng, mô hình bay, tự lái (hành trình / hạ cánh), điều khiển
-  ui/        i18n (vi/en/zh), loading/WebGL screens, overlay, debug panel
+  ui/        i18n (vi/en/zh), loading/WebGL screens, overlay, touch pad, debug panel
   audio/ missions/   (các giai đoạn sau)
-tests/       Vitest: heightfield, colliders, flight + autopilot, mech models
+tests/       Vitest: heightfield, colliders, flight + autopilot, mech models, touch
 ```
 
 ## Thế giới

@@ -16,6 +16,7 @@ import { FlightModel } from '../flight/FlightModel.js';
 import { Autopilot } from '../flight/Autopilot.js';
 import { Controls } from '../flight/Controls.js';
 import { InfoOverlay } from '../ui/InfoOverlay.js';
+import { TouchControls, wantsTouch } from '../ui/TouchControls.js';
 import { setLang, t } from '../ui/i18n.js';
 
 export class Game {
@@ -59,6 +60,7 @@ export class Game {
     this.spectator.enabled = false;
     this.overlay = new InfoOverlay(document.getElementById('overlay'));
     if (p.get('ui') === '0') this.overlay.root.hidden = true;
+    this._setupTouch();
     this._wireEvents();
 
     if (p.get('t')) this.world.sky.timeOfDay = Number(p.get('t'));
@@ -115,6 +117,31 @@ export class Game {
     });
   }
 
+  // On-screen pad: on at start for touch screens, or at the first touch.
+  _setupTouch() {
+    const p = this.params;
+    this.touch = new TouchControls(document.body, {
+      onAction: (a) => this.controls.pressed.add(a),
+      onHelp: () => this.overlay.toggleHelp(),
+    });
+    const enable = () => {
+      if (this.touch.enabled) return;
+      this.touch.enable();
+      this.controls.touch = this.touch.state;
+      this.overlay.setTouch(true);
+      if (p.get('ui') === '0' || this.freeCam) this.touch.setVisible(false);
+    };
+    if (wantsTouch(p)) enable();
+    else if (p.get('touch') !== '0') {
+      const first = (e) => {
+        if (e.pointerType !== 'touch') return;
+        window.removeEventListener('pointerdown', first, true);
+        enable();
+      };
+      window.addEventListener('pointerdown', first, true);
+    }
+  }
+
   _afterSpawn() {
     this.mech.resetEffects();
     this.chase.snap = true;
@@ -148,7 +175,8 @@ export class Game {
     this.controls.enabled = !on;
     if (on) this.spectator.syncFromCamera();
     else this.chase.snap = true;
-    this.overlay.setHelp(on ? 'spectatorHelp' : 'flightHelp');
+    if (this.touch?.enabled) this.touch.setVisible(!on && this.params.get('ui') !== '0');
+    this.overlay.setHelp(on ? 'spectatorHelp' : this.touch?.enabled ? 'touchHelp' : 'flightHelp');
   }
 
   applyQuality() {
@@ -227,6 +255,7 @@ export class Game {
     this.renderer.render();
 
     const f = this.flight;
+    if (!this.freeCam) this.touch.sync({ throttle: f.throttle, energy: f.energy, abLock: f.abLock, apMode: this.autopilot.mode });
     const p = this.freeCam ? this.camera.position : f.pos;
     this.speed = dt > 0 ? this._lastPos.distanceTo(p) / dt : 0;
     this._lastPos.copy(p);

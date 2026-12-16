@@ -18,7 +18,9 @@ async function boot() {
     game.start();
     loading.hide();
     window.__longwind = game;
-    if (game.params.get('debug') !== '0') {
+    // the dev panel would cover the touch buttons: on phones only with ?debug=1
+    const debug = game.params.get('debug');
+    if (debug === '1' || (debug !== '0' && !game.touch.enabled)) {
       const { createDebugPanel } = await import('./ui/DebugPanel.js');
       createDebugPanel(game);
     }

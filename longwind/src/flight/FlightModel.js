@@ -27,7 +27,8 @@ const _e = new THREE.Euler(0, 0, 0, 'YXZ');
 export function createInput() {
   return {
     throttle: 0, // -1..1 rate (S / W)
-    throttleTarget: null, // 0..1 absolute (autopilot)
+    throttleTarget: null, // 0..1 absolute (autopilot, touch slider)
+    manualThrottle: false, // the player is moving the touch throttle slider
     bank: 0, // -1..1, +1 = bank right (D)
     pitch: 0, // -1..1 rate, +1 = nose up
     pitchTarget: null, // radians (autopilot)

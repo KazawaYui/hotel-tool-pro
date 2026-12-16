@@ -2,7 +2,7 @@
 //
 // Cruise holds heading, altitude and speed, climbing over terrain ahead.
 // A/D still turn (the new heading is held), Space/Z change the held altitude,
-// W/S the held speed; pitching cancels it.
+// W/S (or the touch throttle slider) the held speed; pitching cancels it.
 //
 // Auto-land flies to the nearest airport. The fighter makes a runway
 // approach (fix 2.6 km out, 4° glide slope, flare, roll-out with brakes);
@@ -101,7 +101,7 @@ export class Autopilot {
     if (!this.mode) return input;
     const manualStick = Math.abs(input.pitch) > 0.35;
     if (this.mode === 'autoland') {
-      if (manualStick || Math.abs(input.bank) > 0.2 || input.throttle !== 0 || input.vertical !== 0) {
+      if (manualStick || Math.abs(input.bank) > 0.2 || input.throttle !== 0 || input.manualThrottle || input.vertical !== 0) {
         this.disengage(f, 'manual');
         return input;
       }
@@ -122,6 +122,10 @@ export class Autopilot {
     else input.bank = this._bankFor(f, this.heading);
     this.altitude = clamp(this.altitude + input.vertical * p.climbRate * dt, 60, 5200);
     this.speed = clamp(this.speed + input.throttle * 40 * dt, 30, p.vmax * 0.98);
+    // touch slider: the steady speed for a throttle τ is about vmax·√τ
+    if (input.manualThrottle && input.throttleTarget != null) {
+      this.speed = clamp(p.vmax * Math.sqrt(clamp(input.throttleTarget, 0, 1)), 30, p.vmax * 0.98);
+    }
     input.throttle = 0;
     input.vertical = 0;
     this._altHold(f, input, Math.max(this.altitude, this._minAlt(f, 150)));

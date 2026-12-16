@@ -224,6 +224,30 @@ describe('Autopilot', () => {
     expect(ap.active).toBe(false);
     expect(f.apMode).toBe(null);
   });
+
+  it('moving the touch throttle slider cancels auto-land', () => {
+    const { f, events } = setup(0);
+    const reasons = [];
+    events.on('autopilot', (d) => reasons.push(d.reason));
+    const ap = new Autopilot(flatWorld(0), events);
+    f.spawn({ x: 0, z: 0, y: 800, landed: false, speed: 200, mode: 'fighter' });
+    ap.engageLand(f);
+    run(f, 0.2, (inp) => { inp.throttleTarget = 0.8; inp.manualThrottle = true; }, ap);
+    expect(ap.active).toBe(false);
+    expect(reasons).toContain('manual');
+  });
+
+  it('the touch throttle slider sets the cruise speed', () => {
+    const { f, events } = setup(0);
+    const ap = new Autopilot(flatWorld(0), events);
+    f.spawn({ x: 0, z: 0, y: 1200, landed: false, speed: 220, mode: 'fighter', throttle: 0.6 });
+    ap.engageCruise(f);
+    // slider at 36 % -> steady speed vmax * sqrt(0.36) = 180 m/s
+    run(f, 0.5, (inp) => { inp.throttleTarget = 0.36; inp.manualThrottle = true; }, ap);
+    run(f, 40, null, ap);
+    expect(ap.mode).toBe('cruise');
+    expect(Math.abs(f.speed - 180)).toBeLessThan(15);
+  });
 });
 
 describe('Obstacles', () => {

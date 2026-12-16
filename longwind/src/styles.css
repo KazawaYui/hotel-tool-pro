@@ -8,7 +8,7 @@
   font-family: 'Segoe UI', 'Noto Sans', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; overflow: hidden; background: #0b1622; color: var(--text); }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #0b1622; color: var(--text); overscroll-behavior: none; }
 #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; }
 .logo-mark {
   width: 42px; height: 42px; border-radius: 10px; display: grid; place-items: center;
@@ -68,4 +68,110 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0b1622; col
 @media (max-width: 760px) {
   #overlay .help { display: none; }
   #overlay .telemetry { font-size: 10px; }
+}
+
+/* ---- touch pad (phones / tablets) ---- */
+body.touch { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+#touch {
+  --sl: env(safe-area-inset-left, 0px); --sr: env(safe-area-inset-right, 0px);
+  --st: env(safe-area-inset-top, 0px); --sb: env(safe-area-inset-bottom, 0px);
+  position: fixed; inset: 0; z-index: 12; pointer-events: none; touch-action: none;
+}
+#touch[hidden] { display: none; }
+#touch > * { pointer-events: auto; }
+.tc-stickzone { position: absolute; left: 0; bottom: 0; width: 46%; height: 72%; touch-action: none; }
+.tc-stick {
+  position: absolute; width: 124px; height: 124px; margin: -62px 0 0 -62px; border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.35); background: rgba(24, 45, 69, 0.35); pointer-events: none;
+}
+.tc-stick[hidden] { display: none; }
+.tc-stick > i {
+  position: absolute; left: 50%; top: 50%; width: 54px; height: 54px; margin: -27px 0 0 -27px; border-radius: 50%;
+  background: rgba(111, 211, 255, 0.55); border: 2px solid rgba(255, 255, 255, 0.8); box-shadow: 0 0 14px rgba(111, 211, 255, 0.5);
+}
+.tc-btn {
+  position: relative; display: grid; place-items: center; align-content: center; gap: 1px; padding: 0; margin: 0;
+  font-family: inherit; font-weight: 600; font-size: 10px; line-height: 1.1; color: var(--text); letter-spacing: 0.2px;
+  background: var(--navy-glass); border: 1px solid rgba(255, 255, 255, 0.28); border-radius: 14px;
+  touch-action: none; -webkit-user-select: none; user-select: none; cursor: pointer; overflow: hidden;
+}
+.tc-btn svg { width: 22px; height: 22px; position: relative; }
+.tc-btn span { position: relative; white-space: nowrap; }
+.tc-btn.pressed { background: rgba(111, 211, 255, 0.45); border-color: #fff; }
+.tc-btn.on { border-color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); color: var(--accent); }
+.tc-btn[hidden] { display: none; }
+.tc-top {
+  position: absolute; top: calc(10px + var(--st)); right: calc(10px + var(--sr));
+  display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: calc(100vw - 220px);
+}
+.tc-small { width: 56px; height: 50px; border-radius: 12px; font-size: 9px; }
+.tc-small svg { width: 20px; height: 20px; }
+.tc-small span { white-space: normal; line-height: 1; text-align: center; max-width: 52px; }
+.tc-hold {
+  position: absolute; right: calc(86px + var(--sr)); bottom: calc(14px + var(--sb));
+  display: grid; grid-template-columns: repeat(2, 64px); grid-auto-rows: 64px; gap: 10px;
+}
+.tc-big { border-radius: 16px; }
+.tc-hold-ab { --energy: 100%; }
+/* afterburner energy: thin bar along the bottom of the button */
+.tc-hold-ab::before {
+  content: ''; position: absolute; left: 10%; bottom: 5px; height: 4px; width: calc(var(--energy) * 0.8);
+  border-radius: 2px; background: #8fe3ff; box-shadow: 0 0 6px rgba(111, 211, 255, 0.8); transition: width 0.15s;
+}
+.tc-hold-ab.locked { color: rgba(255, 255, 255, 0.45); }
+.tc-hold-ab.locked::before { background: #ff8a6a; box-shadow: none; }
+.tc-rolls {
+  position: absolute; right: calc(86px + var(--sr)); bottom: calc(14px + 138px + 12px + var(--sb));
+  display: grid; grid-template-columns: repeat(2, 64px); gap: 10px;
+}
+.tc-roll { height: 44px; border-radius: 12px; font-size: 9px; }
+.tc-roll svg { width: 18px; height: 18px; }
+.tc-throttle {
+  position: absolute; right: calc(14px + var(--sr)); bottom: calc(14px + var(--sb)); width: 60px; height: clamp(150px, 46vh, 230px);
+  border-radius: 16px; background: var(--navy-glass); border: 1px solid rgba(255, 255, 255, 0.28); overflow: hidden; touch-action: none;
+}
+.tc-throttle.pressed { border-color: #fff; }
+.tc-fill { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: linear-gradient(0deg, rgba(79, 182, 255, 0.65), rgba(168, 240, 255, 0.3)); }
+.tc-grip { position: absolute; left: 6px; right: 6px; height: 8px; bottom: -4px; border-radius: 4px; background: #fff; box-shadow: 0 0 8px rgba(111, 211, 255, 0.8); }
+.tc-pct { position: absolute; left: 0; right: 0; top: 8px; text-align: center; font: 700 13px/1 ui-monospace, Menlo, Consolas, monospace; }
+.tc-name { position: absolute; left: 0; right: 0; bottom: 8px; text-align: center; font-size: 10px; color: var(--muted); }
+.tc-rotate {
+  display: none; position: absolute; left: 50%; top: 40%; transform: translateX(-50%); pointer-events: none !important;
+  background: var(--navy-glass); border: 1px solid var(--line); border-radius: 14px; padding: 10px 16px; font-size: 14px; text-align: center; width: max-content; max-width: 80vw;
+}
+@media (orientation: portrait) {
+  .tc-rotate { display: block; top: 50%; }
+  .tc-top { max-width: calc(100vw - 190px); }
+  .tc-stickzone { width: 56%; height: 46%; }
+}
+/* the overlay makes room for the pad */
+body.touch #overlay .hint { display: none; }
+body.touch #overlay .brand { left: calc(10px + env(safe-area-inset-left, 0px)); top: calc(10px + env(safe-area-inset-top, 0px)); padding: 5px 10px 5px 5px; }
+body.touch #overlay .logo-mark { width: 32px; height: 32px; font-size: 12px; }
+body.touch #overlay .region-name { font-size: 15px; }
+body.touch #overlay .brand-title { font-size: 10px; }
+body.touch #overlay .telemetry {
+  left: calc(10px + env(safe-area-inset-left, 0px)); top: calc(62px + env(safe-area-inset-top, 0px)); bottom: auto;
+  font-size: 10px; line-height: 1.45; padding: 5px 8px; max-width: 46vw;
+}
+/* help sits over the (empty) stick area, clear of the buttons */
+body.touch #overlay .help {
+  display: block; left: calc(10px + env(safe-area-inset-left, 0px)); top: calc(140px + env(safe-area-inset-top, 0px));
+  transform: none; text-align: left; font-size: 12px; line-height: 1.45; max-width: min(460px, 50vw);
+}
+body.touch #overlay .help[hidden] { display: none; }
+body.touch #overlay .toast { top: 30%; font-size: 14px; }
+body.touch .lil-gui.root { top: auto; bottom: 0; max-height: 50vh; }
+@media (orientation: portrait) {
+  body.touch #overlay .help { left: 10px; right: 10px; top: 184px; max-width: none; }
+}
+/* very short landscape screens (small phones, browser bars showing) */
+@media (orientation: landscape) and (max-height: 340px) {
+  .tc-small { width: 50px; height: 44px; }
+  .tc-small svg { width: 18px; height: 18px; }
+  .tc-hold { right: calc(78px + var(--sr)); grid-template-columns: repeat(2, 56px); grid-auto-rows: 56px; gap: 8px; }
+  .tc-rolls { right: calc(78px + var(--sr)); bottom: calc(14px + 120px + 8px + var(--sb)); grid-template-columns: repeat(2, 56px); gap: 8px; }
+  .tc-roll { height: 40px; }
+  .tc-throttle { width: 54px; }
+  body.touch #overlay .help { font-size: 11px; }
 }

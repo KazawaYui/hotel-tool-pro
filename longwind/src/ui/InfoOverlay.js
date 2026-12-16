@@ -45,6 +45,21 @@ export class InfoOverlay {
     this.help.textContent = t(key);
   }
 
+  toggleHelp(show = this.help.hidden) {
+    clearTimeout(this._helpTimer);
+    this.help.hidden = !show;
+  }
+
+  // Touch pad on: touch help instead of the keyboard one, shown for a while.
+  setTouch(on) {
+    this.touch = on;
+    this.setHelp(on ? 'touchHelp' : 'flightHelp');
+    if (on) {
+      this.help.hidden = false;
+      this._helpTimer = setTimeout(() => { this.help.hidden = true; }, 9000);
+    }
+  }
+
   refreshText() {
     this.title.textContent = t('title');
     this.regionEl.textContent = this.region ? t(`region.${this.region}`) : '';
@@ -85,9 +100,10 @@ export class InfoOverlay {
       lines +=
         `<b>${t(`mode.${flight.mode}`)}</b> · ${t(`status.${flight.status}`)}${flight.phase ? ` (${flight.phase})` : ''}<br>` +
         `${t('speed')} <b>${(flight.speed * 3.6).toFixed(0)}</b> km/h · ${t('altitude')} <b>${position.y.toFixed(0)}</b> m · ${t('agl')} ${flight.agl.toFixed(0)} m<br>` +
-        `${t('throttle')} ${bar(flight.throttle)} ${(flight.throttle * 100).toFixed(0)}% · ${t('energy')} ${bar(flight.energy)}${flight.abLock ? ' ⏳' : ''}<br>`;
+        // on phones the throttle and energy are on the touch pad
+        (this.touch ? '' : `${t('throttle')} ${bar(flight.throttle)} ${(flight.throttle * 100).toFixed(0)}% · ${t('energy')} ${bar(flight.energy)}${flight.abLock ? ' ⏳' : ''}<br>`);
     }
-    lines += `x ${position.x.toFixed(0)} · z ${position.z.toFixed(0)} · chunks ${terrain.visible} · trees ${trees}`;
-    this.tele.innerHTML = lines;
+    if (!this.touch) lines += `x ${position.x.toFixed(0)} · z ${position.z.toFixed(0)} · chunks ${terrain.visible} · trees ${trees}`;
+    this.tele.innerHTML = lines.replace(/<br>$/, '');
   }
 }

@@ -1,5 +1,5 @@
-// Quality presets. "auto" starts from balanced; adaptive tuning is added in
-// stage 6.
+// Quality presets. "auto" starts from balanced (smooth on touch screens);
+// adaptive tuning is added in stage 6.
 export const QUALITY_ORDER = ['auto', 'smooth', 'balanced', 'fine', 'cinematic', 'ultimate'];
 
 const dpr = () => (typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
@@ -12,7 +12,9 @@ export const QUALITY = {
   ultimate: { pixelRatio: () => dpr(), viewDistance: 26000, terrainSeg: 64, lodScale: 1.6, treeDensity: 1.25, treeDistance: 5200, shadowMap: 4096, bloom: true, msaa: 4, cloudFraction: 1, rain: true, heightRes: 2048 },
 };
 
+const coarse = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+
 export function resolveQuality(name) {
-  const key = name === 'auto' || !QUALITY[name] ? 'balanced' : name;
+  const key = name === 'auto' || !QUALITY[name] ? (coarse() ? 'smooth' : 'balanced') : name;
   return { name, key, ...QUALITY[key], pixelRatio: QUALITY[key].pixelRatio() };
 }

@@ -4,6 +4,7 @@
 //   F auto-land · G cruise · C camera · digits: dev teleports
 // The mouse drives a virtual stick that re-centres by itself, so moving the
 // mouse gives a turn/pitch rate. Without pointer lock, drag with the button.
+// On phones the on-screen pad (ui/TouchControls.js) feeds `touch` instead.
 import { clamp } from '../core/math.js';
 import { createInput } from './FlightModel.js';
 
@@ -26,16 +27,17 @@ export class Controls {
     this.invertY = !!settings.invertY;
     this.sensitivity = 0.0032;
     this.input = createInput();
+    this.touch = null; // TouchControls.state, once the touch pad is on
     this._bind();
   }
 
   _bind() {
     const dom = this.dom;
     dom.addEventListener('click', () => {
-      if (!this.enabled || document.pointerLockElement === dom || !dom.requestPointerLock) return;
+      if (!this.enabled || this.touch?.enabled || document.pointerLockElement === dom || !dom.requestPointerLock) return;
       try { dom.requestPointerLock()?.catch?.(() => {}); } catch { /* blocked in some frames */ }
     });
-    dom.addEventListener('mousedown', () => { this.dragging = true; });
+    dom.addEventListener('mousedown', () => { this.dragging = !this.touch?.enabled; });
     window.addEventListener('mouseup', () => { this.dragging = false; });
     window.addEventListener('mousemove', (e) => {
       if (!this.enabled) return;
@@ -86,6 +88,18 @@ export class Controls {
     if (this.take('rollLeft')) inp.roll = -1;
     if (this.take('rollRight')) inp.roll = 1;
     inp.transform = this.take('transform');
+    const tc = this.touch;
+    if (tc?.enabled) {
+      inp.bank = clamp(inp.bank + tc.x, -1, 1);
+      inp.pitch = clamp(inp.pitch + tc.y * (this.invertY ? -1 : 1), -1, 1);
+      inp.vertical = clamp(inp.vertical + (tc.up ? 1 : 0) - (tc.down ? 1 : 0), -1, 1);
+      inp.ab ||= tc.ab;
+      inp.brake ||= tc.brake;
+      // the slider is absolute; keep steering the throttle after release
+      // until it gets there (TouchControls.sync clears throttlePending)
+      if (tc.throttleDrag || tc.throttlePending) inp.throttleTarget = tc.throttle;
+      if (tc.throttleDrag) inp.manualThrottle = true;
+    }
     return inp;
   }
 }
