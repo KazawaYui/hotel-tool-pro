@@ -86,6 +86,18 @@ export class ColliderSet {
     return best;
   }
 
+  // Highest top of a collider standing on the ground (not floating) at (x, z).
+  rootedTopAt(x, z) {
+    let best = -Infinity;
+    const fp = { nx: 0, nz: 0, d: 0 };
+    for (const c of this.near(x, z)) {
+      if (c.tag === 'island') continue;
+      ColliderSet.footprint(c, x, z, fp);
+      if (fp.d <= 0 && c.yMax > best) best = c.yMax;
+    }
+    return best;
+  }
+
   // Push a sphere out of any collider. Returns { hit, nx, ny, nz } (normal of
   // the last contact) and moves `pos` in place.
   resolveSphere(pos, radius) {

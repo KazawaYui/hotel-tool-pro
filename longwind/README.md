@@ -24,11 +24,45 @@ Yêu cầu WebGL 2. Không có thì game hiện màn hình "Hãy bật WebGL 2 v
 | `?lang=vi\|en\|zh` | Ngôn ngữ |
 | `?debug=0` | Ẩn bảng dev |
 | `?ui=0` | Ẩn overlay |
-| `?cam=x,y,z,yawDeg,pitchDeg` | Đặt camera chính xác (chụp ảnh kiểm tra) |
+| `?mode=fighter\|hybrid\|mech` | Dạng xuất phát |
+| `?cam=cockpit\|far\|orbit` | Camera xuất phát |
+| `?free=1` | Camera tự do (giai đoạn 1) thay cho camera bám |
+| `?cam=x,y,z,yawDeg,pitchDeg` | Camera tự do đặt chính xác (chụp ảnh kiểm tra) |
+| `?timescale=4` | (dev) chạy mô phỏng nhanh gấp N lần |
 
-## Điều khiển (giai đoạn 1: camera tự do)
+## Điều khiển
 
-W/S/A/D di chuyển · chuột (nhấp để khóa con trỏ, hoặc kéo) hay phím mũi tên để nhìn · Space/Ctrl (hoặc Z) lên/xuống · Shift tăng tốc · cuộn chuột chỉnh tốc độ · 1–4 tới sân bay · 5 Thiên Môn · 0 toàn cảnh · C đổi camera (tự do / quay quanh) · H ẩn/hiện hướng dẫn.
+| Phím | Tác dụng |
+|---|---|
+| W / S | Tăng / giảm ga (S khi ga = 0: phanh) |
+| A / D | Nghiêng và rẽ |
+| Chuột hoặc ↑ / ↓ | Chúc / ngóc (nhấp vào màn hình để khóa con trỏ; nếu không khóa được thì giữ chuột và kéo) |
+| Space / Z | Bay lên / xuống thẳng đứng (Ctrl cũng hạ được, nhưng Ctrl+W/S/D trùng phím tắt trình duyệt) |
+| Shift | Đốt sau (tốn thanh năng lượng, tự hồi) |
+| B | Phanh gió |
+| Q / E | Lộn tránh trái / phải |
+| T | Biến hình: Chiến cơ → Bán biến → Cơ giáp |
+| F | Tự hạ cánh xuống sân bay gần nhất (bấm lần nữa hoặc chạm cần lái để hủy) |
+| G | Bay hành trình: giữ hướng, độ cao, tốc độ; tự vượt địa hình |
+| C | Camera: bám sau → bám xa → buồng lái → quay quanh |
+| H | Ẩn / hiện hướng dẫn |
+| 1–4, 5, 0 | (dev) về đường băng sân bay 1–4, trước Thiên Môn, toàn cảnh |
+
+Tab (bản đồ) và M (âm thanh) chỉ hiện thông báo; có ở giai đoạn 5 và 6.
+
+## Mecha và vật lý bay
+
+| Dạng | Tốc độ tối đa (đốt sau) | Đặc điểm |
+|---|---|---|
+| Chiến cơ | 1080 km/h (1690) | Cần tốc độ để bay, dưới ~200 km/h thì chòng chành và chìm dần; cất cánh trên đường băng |
+| Bán biến | 594 km/h (880) | Lơ lửng tại chỗ, cất/hạ thẳng đứng |
+| Cơ giáp | 342 km/h (540) | Lơ lửng, quay tại chỗ, đứng thẳng và nghiêng người theo tốc độ |
+
+- **Mô hình**: 3 file GLB người dùng cung cấp (`public/models/`), xoay Z-up → Y-up, phóng ×2,2 (chiến cơ dài ~14,6 m), gộp theo ô màu sơn → 6–8 draw call mỗi dạng. Thiếu file thì dùng mô hình khối dựng sẵn (`fallbackModels.js`).
+- **Biến hình** 1,1 s: các mảnh của dạng cũ co về thân, mảnh dạng mới mọc ra (vòng ngoài sau cùng) kèm ánh xanh, làm trong vertex shader; thông số bay chuyển dần giữa hai dạng.
+- **Vật lý** (arcade): lực đẩy theo ga, lực cản tăng theo bình phương tốc độ, trọng lực theo góc leo, nghiêng tự rẽ. Va địa hình / cột đá / đảo bay thì bật lại và mất tốc độ, không chết. Chạm đất nhẹ (chìm chậm, cánh gần thăng bằng) thì hạ cánh.
+- **Tự lái**: chiến cơ bay tới điểm tiếp cận cách đường băng 2,6 km, xuống theo dốc 4°, vê đầu, chạm bánh, phanh; Bán biến / Cơ giáp bay tới bãi tròn rồi hạ thẳng. Hành trình nhìn trước ~10 giây đường bay để leo qua núi và cột đá.
+- **Hiệu ứng**: lửa động cơ (cộng sáng, bloom), vệt hơi đầu cánh khi rẽ gắt / bay rất nhanh, dải lụa đỏ mô phỏng chuỗi 20 điểm (Verlet + ràng buộc follow-the-leader + lực cản không khí), vỏ kim loại phản chiếu bầu trời (PMREM nhỏ, cập nhật khi trời đổi màu).
 
 ## Cấu trúc
 
@@ -38,10 +72,12 @@ src/
   world/     Heightmap (worker), terrain quadtree, sky/day cycle, height fog,
              water, clouds + cloud sea, storm, trees, pillars, islands,
              airports, stone gate, colliders
-  camera/    Spectator camera (giai đoạn 1)
+  camera/    Chase camera (4 chế độ), spectator camera (debug)
+  mech/      Nạp GLB, vật liệu sơn, biến hình, lửa động cơ, vệt hơi, dải lụa
+  flight/    Thông số 3 dạng, mô hình bay, tự lái (hành trình / hạ cánh), điều khiển
   ui/        i18n (vi/en/zh), loading/WebGL screens, overlay, debug panel
-  mech/ flight/ audio/ missions/   (các giai đoạn sau)
-tests/       Vitest: heightfield, colliders
+  audio/ missions/   (các giai đoạn sau)
+tests/       Vitest: heightfield, colliders, flight + autopilot, mech models
 ```
 
 ## Thế giới

@@ -80,6 +80,18 @@ export class World {
     return Math.max(t, this.colliders.groundAt(x, z, y));
   }
 
+  normalAt(x, z, out) { return this.data.normalAt(x, z, out); }
+
+  // Push a sphere out of static obstacles (pillars, islands, gate, buildings).
+  resolveCollision(pos, radius) { return this.colliders.resolveSphere(pos, radius); }
+
+  // Highest ground-rooted obstacle at (x, z): terrain, sea or the top of a
+  // pillar / building (floating islands are ignored). Used for look-ahead.
+  obstacleHeight(x, z) {
+    const t = Math.max(this.data.heightAt(x, z), WORLD.seaLevel);
+    return Math.max(t, this.colliders.rootedTopAt(x, z));
+  }
+
   regionWeights(x, z) { return this.data.regionAt(x, z, this._w); }
 
   regionAt(x, z) {

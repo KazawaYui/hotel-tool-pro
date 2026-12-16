@@ -1,5 +1,6 @@
-// Stage-1 overlay: logo + current region (top-left), help line, and a small
-// telemetry readout. The full HUD arrives in stage 3.
+// Interim overlay (stages 1–2): logo + region (top-left), telemetry
+// (bottom-left), help line, click hint and short messages. The real HUD
+// arrives in stage 3.
 import { t, onLangChange } from './i18n.js';
 
 export class InfoOverlay {
@@ -15,35 +16,54 @@ export class InfoOverlay {
       </div>
       <div class="telemetry"></div>
       <div class="help"></div>
-      <div class="hint"></div>`;
+      <div class="hint"></div>
+      <div class="toast" hidden></div>`;
     this.title = root.querySelector('.brand-title');
     this.regionEl = root.querySelector('.region-name');
     this.tele = root.querySelector('.telemetry');
     this.help = root.querySelector('.help');
     this.hint = root.querySelector('.hint');
+    this.toastEl = root.querySelector('.toast');
     this.region = '';
-    this.helpVisible = true;
+    this.helpKey = 'flightHelp';
     this._fps = 60;
     this._acc = 0;
     this._frames = 0;
+    this._toastTimer = null;
     this.refreshText();
     onLangChange(() => this.refreshText());
     window.addEventListener('keydown', (e) => {
-      if (e.code === 'KeyH') { this.helpVisible = !this.helpVisible; this.help.hidden = !this.helpVisible; }
+      if (e.code === 'KeyH' && !e.repeat) this.help.hidden = !this.help.hidden;
     });
     document.addEventListener('pointerlockchange', () => {
       this.hint.hidden = !!document.pointerLockElement;
     });
   }
 
+  setHelp(key) {
+    this.helpKey = key;
+    this.help.textContent = t(key);
+  }
+
   refreshText() {
     this.title.textContent = t('title');
     this.regionEl.textContent = this.region ? t(`region.${this.region}`) : '';
-    this.help.textContent = t('spectatorHelp');
+    this.help.textContent = t(this.helpKey);
     this.hint.textContent = t('clickToLook');
   }
 
-  update(dt, { region, position, speed, timeOfDay, renderInfo, terrain, trees }) {
+  toast(text, ms = 2200) {
+    this.toastEl.textContent = text;
+    this.toastEl.hidden = false;
+    this.toastEl.classList.remove('show');
+    void this.toastEl.offsetWidth;
+    this.toastEl.classList.add('show');
+    clearTimeout(this._toastTimer);
+    this._toastTimer = setTimeout(() => { this.toastEl.hidden = true; }, ms);
+  }
+
+  update(dt, info) {
+    const { region, position, renderInfo, terrain, trees, timeOfDay, flight } = info;
     if (region !== this.region) {
       this.region = region;
       this.regionEl.textContent = t(`region.${region}`);
@@ -53,15 +73,21 @@ export class InfoOverlay {
     }
     this._acc += dt;
     this._frames++;
-    if (this._acc >= 0.5) {
-      this._fps = this._frames / this._acc;
-      this._acc = 0;
-      this._frames = 0;
-      const hh = Math.floor(timeOfDay), mm = Math.floor((timeOfDay % 1) * 60);
-      this.tele.innerHTML =
-        `<b>${this._fps.toFixed(0)}</b> fps · ${renderInfo.calls} draw · ${(renderInfo.triangles / 1e6).toFixed(2)}M tri<br>` +
-        `${t('altitude')} ${position.y.toFixed(0)} m · ${t('speed')} ${(speed * 3.6).toFixed(0)} km/h · ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}<br>` +
-        `x ${position.x.toFixed(0)} · z ${position.z.toFixed(0)} · chunks ${terrain.visible} · trees ${trees}`;
+    if (this._acc < 0.25) return;
+    this._fps = this._frames / this._acc;
+    this._acc = 0;
+    this._frames = 0;
+    const hh = Math.floor(timeOfDay), mm = Math.floor((timeOfDay % 1) * 60);
+    const clock = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+    let lines = `<b>${this._fps.toFixed(0)}</b> fps · ${renderInfo.calls} draw · ${(renderInfo.triangles / 1e6).toFixed(2)}M tri · ${clock}<br>`;
+    if (flight) {
+      const bar = (v) => '▮'.repeat(Math.round(v * 10)).padEnd(10, '▯');
+      lines +=
+        `<b>${t(`mode.${flight.mode}`)}</b> · ${t(`status.${flight.status}`)}${flight.phase ? ` (${flight.phase})` : ''}<br>` +
+        `${t('speed')} <b>${(flight.speed * 3.6).toFixed(0)}</b> km/h · ${t('altitude')} <b>${position.y.toFixed(0)}</b> m · ${t('agl')} ${flight.agl.toFixed(0)} m<br>` +
+        `${t('throttle')} ${bar(flight.throttle)} ${(flight.throttle * 100).toFixed(0)}% · ${t('energy')} ${bar(flight.energy)}${flight.abLock ? ' ⏳' : ''}<br>`;
     }
+    lines += `x ${position.x.toFixed(0)} · z ${position.z.toFixed(0)} · chunks ${terrain.visible} · trees ${trees}`;
+    this.tele.innerHTML = lines;
   }
 }

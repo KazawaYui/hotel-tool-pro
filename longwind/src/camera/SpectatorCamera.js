@@ -1,5 +1,5 @@
-// Stage-1 free-flight camera for exploring the world (replaced by the mech
-// chase camera in stage 2; kept as a debug/photo mode).
+// Free-flight camera for exploring the world (debug / photo mode since
+// stage 2; enable with ?free=1 or the dev panel).
 import * as THREE from 'three';
 import { AIRPORTS, GATE, airportToWorld } from '../world/constants.js';
 import { clamp, damp } from '../core/math.js';
@@ -24,6 +24,7 @@ export class SpectatorCamera {
   _bind() {
     const dom = this.dom;
     dom.addEventListener('click', () => {
+      if (!this.enabled) return;
       if (document.pointerLockElement !== dom && dom.requestPointerLock) {
         try { const p = dom.requestPointerLock(); p?.catch?.(() => {}); } catch { /* iframe may block */ }
       }
@@ -38,10 +39,12 @@ export class SpectatorCamera {
       this.pitch = clamp(this.pitch - e.movementY * 0.0022, -1.5, 1.5);
     });
     dom.addEventListener('wheel', (e) => {
+      if (!this.enabled) return;
       this.speed = clamp(this.speed * (e.deltaY > 0 ? 0.85 : 1.18), 10, 2000);
       e.preventDefault();
     }, { passive: false });
     window.addEventListener('keydown', (e) => {
+      if (!this.enabled) return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
       this.keys.add(e.code);
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
@@ -55,6 +58,17 @@ export class SpectatorCamera {
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
     window.addEventListener('blur', () => this.keys.clear());
+  }
+
+  // Take over from another camera without a jump.
+  syncFromCamera() {
+    const d = new THREE.Vector3();
+    this.camera.getWorldDirection(d);
+    this.yaw = Math.atan2(-d.x, -d.z);
+    this.pitch = Math.asin(clamp(d.y, -1, 1));
+    this.camera.up.set(0, 1, 0);
+    this.vel.set(0, 0, 0);
+    this.mode = 'free';
   }
 
   lookAt(target) {

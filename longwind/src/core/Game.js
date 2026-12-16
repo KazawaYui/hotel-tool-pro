@@ -1,13 +1,22 @@
-// Top-level game object: owns renderer, scene, world and the main loop.
+// Top-level game object: owns renderer, scene, world, the mech and the loop.
 import * as THREE from 'three';
 import { Renderer } from './renderer.js';
 import { Events } from './events.js';
 import { resolveQuality } from './quality.js';
 import { loadSettings, saveSettings } from './settings.js';
+import { headingOf } from './math.js';
 import { World } from '../world/World.js';
+import { AIRPORTS, GATE, airportToWorld } from '../world/constants.js';
 import { SpectatorCamera } from '../camera/SpectatorCamera.js';
+import { ChaseCamera } from '../camera/ChaseCamera.js';
+import { loadMechModels } from '../mech/MechModels.js';
+import { Mech, MechEnvironment } from '../mech/Mech.js';
+import { MODES } from '../flight/modes.js';
+import { FlightModel } from '../flight/FlightModel.js';
+import { Autopilot } from '../flight/Autopilot.js';
+import { Controls } from '../flight/Controls.js';
 import { InfoOverlay } from '../ui/InfoOverlay.js';
-import { setLang } from '../ui/i18n.js';
+import { setLang, t } from '../ui/i18n.js';
 
 export class Game {
   constructor(canvas) {
@@ -27,35 +36,119 @@ export class Game {
     this.focus = new THREE.Vector3();
     this._lastPos = new THREE.Vector3();
     this.speed = 0;
+    this.freeCam = false;
+    this._boundaryToast = 0;
+    // dev: run the simulation N times per frame (?timescale=4)
+    this.timeScale = Math.min(Math.max(Math.round(Number(params.get('timescale')) || 1), 1), 8);
   }
 
   async init(onProgress) {
+    const p = this.params;
     this.world = new World(this.scene, this.events);
-    await this.world.init(this.quality.heightRes, onProgress);
+    await this.world.init(this.quality.heightRes, (v, stage) => onProgress?.(v * 0.94, stage));
+    onProgress?.(0.95, 'mech');
+    const models = await loadMechModels();
+    this.mech = new Mech(this.scene, models);
+    this.env = new MechEnvironment(this.renderer.renderer);
+    this.flight = new FlightModel(this.world, this.events);
+    this.flight.setGroundOffsets(this.mech.groundOffsets);
+    this.autopilot = new Autopilot(this.world, this.events);
+    this.controls = new Controls(this.canvas, this.settings);
+    this.chase = new ChaseCamera(this.camera, this.world);
     this.spectator = new SpectatorCamera(this.camera, this.canvas, this.world);
-    this.spectator.gotoAirport(3);
-    if (this.params.get('t')) this.world.sky.timeOfDay = Number(this.params.get('t'));
-    const spawn = this.params.get('spawn');
-    if (spawn === 'gate') this.spectator.gotoGate();
-    else if (spawn === 'overview') this.spectator.gotoOverview();
-    else if (spawn && /^[1-4]$/.test(spawn)) this.spectator.gotoAirport(Number(spawn) - 1);
-    const cam = this.params.get('cam');
-    if (cam) {
-      const [x, y, z, yaw = 0, pitch = 0] = cam.split(',').map(Number);
-      if ([x, y, z, yaw, pitch].some((v) => !Number.isFinite(v))) throw new Error(`Bad ?cam=${cam}`);
-      this.camera.position.set(x, y, z);
-      this.spectator.yaw = (yaw * Math.PI) / 180;
-      this.spectator.pitch = (pitch * Math.PI) / 180;
-    }
+    this.spectator.enabled = false;
     this.overlay = new InfoOverlay(document.getElementById('overlay'));
-    if (this.params.get('ui') === '0') this.overlay.root.hidden = true;
+    if (p.get('ui') === '0') this.overlay.root.hidden = true;
+    this._wireEvents();
+
+    if (p.get('t')) this.world.sky.timeOfDay = Number(p.get('t'));
+    const mode = MODES.includes(p.get('mode')) ? p.get('mode') : 'fighter';
+    const spawn = p.get('spawn');
+    if (spawn === 'gate') this.spawnGate(mode);
+    else if (spawn === 'overview') this.spawnOverview(mode);
+    else this.spawnAtAirport(spawn && /^[1-4]$/.test(spawn) ? Number(spawn) - 1 : 3, mode);
+    if (p.get('cam') === 'cockpit' || p.get('cam') === 'far' || p.get('cam') === 'orbit') {
+      while (this.chase.mode !== p.get('cam')) this.chase.cycle();
+    }
+
+    // ?free=1 or ?cam=x,y,z,yaw,pitch: free spectator camera (debug / photos)
+    const cam = p.get('cam');
+    if (p.get('free') === '1' || (cam && cam.includes(','))) {
+      this.setFreeCam(true);
+      this.spectator.gotoAirport(3);
+      if (spawn === 'gate') this.spectator.gotoGate();
+      else if (spawn === 'overview') this.spectator.gotoOverview();
+      else if (spawn && /^[1-4]$/.test(spawn)) this.spectator.gotoAirport(Number(spawn) - 1);
+      if (cam && cam.includes(',')) {
+        const [x, y, z, yaw = 0, pitch = 0] = cam.split(',').map(Number);
+        if ([x, y, z, yaw, pitch].some((v) => !Number.isFinite(v))) throw new Error(`Bad ?cam=${cam}`);
+        this.camera.position.set(x, y, z);
+        this.spectator.yaw = (yaw * Math.PI) / 180;
+        this.spectator.pitch = (pitch * Math.PI) / 180;
+      }
+    }
+
     this.applyQuality();
     onProgress?.(1, 'shaders');
-    this.spectator.update(0);
-    this.camera.updateMatrixWorld();
-    this.world.update(0.016, this.camera, this.camera.position);
+    this._step(0.016);
+    const tex = this.env.update(10);
+    if (tex) this.mech.setEnvMap(tex);
+    this.mech.setCompileVisibility(true);
     await this.renderer.renderer.compileAsync(this.scene, this.camera);
+    this.mech.setCompileVisibility(false);
     window.addEventListener('resize', () => this.renderer.resize(this.camera));
+  }
+
+  _wireEvents() {
+    const ev = this.events, toast = (k, v, ms) => this.overlay.toast(t(k, v), ms);
+    ev.on('transform', ({ to }) => toast('msg.transform', { mode: t(`mode.${to}`) }, 1600));
+    ev.on('impact', ({ strength }) => this.chase.impact(strength * 0.8));
+    ev.on('autopilot', ({ mode, reason, airport }) => {
+      if (mode === 'cruise') toast('msg.cruiseOn');
+      else if (mode === 'autoland' && reason === 'goaround') toast('msg.goaround');
+      else if (mode === 'autoland') toast('msg.autoland', { airport: t(`region.${airport}`) });
+      else if (reason === 'landed') toast('msg.landed');
+      else if (reason === 'manual') toast('msg.manual');
+      else if (reason === 'ground') toast('msg.needAir');
+      else if (reason === 'alreadyLanded') toast('msg.alreadyLanded');
+      else if (reason === 'off') toast('msg.apOff');
+    });
+  }
+
+  _afterSpawn() {
+    this.mech.resetEffects();
+    this.chase.snap = true;
+  }
+
+  spawnAtAirport(i, mode = this.flight.mode) {
+    const ap = AIRPORTS[i];
+    this.autopilot.disengage(this.flight, 'reset');
+    const [x, z] = airportToWorld(ap, -ap.runwayLength / 2 + 70, 0);
+    this.flight.spawn({ x, z, heading: -ap.yaw, mode, landed: true });
+    this._afterSpawn();
+  }
+
+  spawnGate(mode = this.flight.mode) {
+    this.autopilot.disengage(this.flight, 'reset');
+    const g = this.world.gate.openingCenter;
+    const x = g.x + GATE.axisX * 1600, z = g.z + GATE.axisZ * 1600;
+    this.flight.spawn({ x, z, y: g.y, heading: headingOf(-GATE.axisX, -GATE.axisZ), mode, landed: false, speed: 150, throttle: 0.45 });
+    this._afterSpawn();
+  }
+
+  spawnOverview(mode = this.flight.mode) {
+    this.autopilot.disengage(this.flight, 'reset');
+    this.flight.spawn({ x: 0, z: 7000, y: 2600, heading: 0, mode, landed: false, speed: 220, throttle: 0.6 });
+    this._afterSpawn();
+  }
+
+  setFreeCam(on) {
+    this.freeCam = on;
+    this.spectator.enabled = on;
+    this.controls.enabled = !on;
+    if (on) this.spectator.syncFromCamera();
+    else this.chase.snap = true;
+    this.overlay.setHelp(on ? 'spectatorHelp' : 'flightHelp');
   }
 
   applyQuality() {
@@ -85,29 +178,75 @@ export class Game {
     this.renderer.renderer.setAnimationLoop(() => this.frame());
   }
 
+  _handleActions() {
+    const c = this.controls, f = this.flight;
+    if (c.take('autoland')) this.autopilot.toggleLand(f);
+    if (c.take('cruise')) this.autopilot.toggleCruise(f);
+    if (c.take('camera')) this.overlay.toast(t(`cam.${this.chase.cycle()}`), 1400);
+    if (c.take('map')) this.overlay.toast(t('msg.later5'), 1600);
+    if (c.take('sound')) this.overlay.toast(t('msg.later6'), 1600);
+    for (let i = 1; i <= 4; i++) if (c.take(`tp${i}`)) this.spawnAtAirport(i - 1);
+    if (c.take('tp5')) this.spawnGate();
+    if (c.take('tp0')) this.spawnOverview();
+  }
+
+  // One simulation + camera step (no rendering).
+  _step(dt) {
+    if (this.freeCam) {
+      this.spectator.update(dt);
+      this.camera.updateMatrixWorld();
+      const dir = new THREE.Vector3();
+      this.camera.getWorldDirection(dir);
+      this.focus.copy(this.camera.position).addScaledVector(dir, 60);
+      this.mech.update(dt, this.flight, this.camera);
+    } else {
+      const input = this.controls.update(dt);
+      this._handleActions();
+      this.autopilot.update(dt, this.flight, input);
+      this.flight.update(dt, input);
+      this.mech.update(dt, this.flight, this.camera);
+      this.chase.update(dt, this.flight, this.mech);
+      this.camera.updateMatrixWorld();
+      this.focus.copy(this.flight.pos);
+      if (this.flight.boundary > 0.05 && performance.now() - this._boundaryToast > 5000) {
+        this._boundaryToast = performance.now();
+        this.overlay.toast(t('msg.boundary'));
+      }
+    }
+    this.world.update(dt, this.camera, this.focus);
+  }
+
   frame() {
     const now = performance.now();
     const dt = Math.min((now - this._last) / 1000, 0.1);
     this._last = now;
     this.renderer.renderer.info.reset();
-    this.spectator.update(dt);
-    this.camera.updateMatrixWorld();
-    const p = this.camera.position;
+    for (let i = 0; i < this.timeScale; i++) this._step(dt);
+    const tex = this.env.update(dt);
+    if (tex) this.mech.setEnvMap(tex);
+    this.renderer.render();
+
+    const f = this.flight;
+    const p = this.freeCam ? this.camera.position : f.pos;
     this.speed = dt > 0 ? this._lastPos.distanceTo(p) / dt : 0;
     this._lastPos.copy(p);
-    const dir = new THREE.Vector3();
-    this.camera.getWorldDirection(dir);
-    this.focus.copy(p).addScaledVector(dir, 60);
-    this.world.update(dt, this.camera, this.focus);
-    this.renderer.render();
     this.overlay.update(dt, {
       region: this.world.regionAt(p.x, p.z),
       position: p,
-      speed: this.speed,
       timeOfDay: this.world.sky.timeOfDay,
       renderInfo: this.renderer.renderer.info.render,
       terrain: this.world.terrain.stats,
       trees: this.world.trees.instances,
+      flight: this.freeCam ? null : {
+        mode: f.morph ? f.morph.to : f.mode,
+        status: f.status,
+        phase: this.autopilot.mode === 'autoland' ? this.autopilot.phase : '',
+        speed: f.vel.length(),
+        throttle: f.throttle,
+        energy: f.energy,
+        abLock: f.abLock,
+        agl: f.pos.y - f.groundOffset - this.world.groundAt(f.pos.x, f.pos.z, f.pos.y - f.groundOffset),
+      },
     });
   }
 }
