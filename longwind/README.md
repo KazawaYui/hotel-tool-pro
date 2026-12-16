@@ -47,6 +47,7 @@ Yêu cầu WebGL 2. Không có thì game hiện màn hình "Hãy bật WebGL 2 v
 | G | Bay hành trình: giữ hướng, độ cao, tốc độ; tự vượt địa hình |
 | C | Camera: bám sau → bám xa → buồng lái → quay quanh |
 | H | Ẩn / hiện hướng dẫn |
+| Esc | Cài đặt và tạm dừng (khi đang khóa chuột, Esc đầu tiên chỉ nhả chuột) |
 | 1–4, 5, 0 | (dev) về đường băng sân bay 1–4, trước Thiên Môn, toàn cảnh |
 
 Tab (bản đồ) và M (âm thanh) chỉ hiện thông báo; có ở giai đoạn 5 và 6.
@@ -63,9 +64,26 @@ Nút cảm ứng tự hiện trên thiết bị có màn hình cảm ứng làm 
 | Đốt sau (giữ) | Như Shift; vạch sáng dưới nút là năng lượng (đỏ = đang khóa chờ hồi) |
 | Phanh (giữ) | Phanh gió |
 | Né trái / Né phải | Lộn tránh (Q / E) |
-| Hàng nút trên | Biến hình · Hành trình · Hạ cánh (sáng viền khi đang bật) · Camera · Hướng dẫn · Toàn màn hình (chỉ hiện khi trình duyệt cho phép) |
+| Hàng nút trên | Biến hình · Hành trình · Hạ cánh (sáng viền khi đang bật) · Camera · Cài đặt |
 
-Chế độ chất lượng "auto" chọn Smooth trên thiết bị cảm ứng, Balanced trên máy tính; đổi bằng `?q=balanced`.
+Chế độ chất lượng "Tự động" chọn Mượt (Smooth) trên thiết bị cảm ứng, Cân bằng (Balanced) trên máy tính.
+
+## HUD và cài đặt
+
+| Vị trí (máy tính) | Nội dung |
+|---|---|
+| Trên trái | Logo, tên vùng (hiện lại khi bay sang vùng khác) |
+| Trên giữa | La bàn băng cuộn (B/Đ/N/T, độ), dấu thoi vàng chỉ hướng thắng cảnh kế tiếp (ở mép = nằm ngoài tầm la bàn), tên và khoảng cách; dòng tự lái khi bật |
+| Dưới trái | Tốc độ km/h, dạng, thanh ga, thanh đốt sau (đỏ = đang khóa chờ hồi), trạng thái |
+| Dưới phải | Độ cao, tốc độ lên/xuống, cách mặt đất, quãng đã bay |
+| Giữa | Cảnh báo: KÉO LÊN (sắp đâm đất), THẤT TỐC (chiến cơ quá chậm), rìa bản đồ |
+| Dưới giữa | FPS · draw call · tam giác · giờ (tắt được trong Cài đặt) |
+
+Trên điện thoại hai ô tốc độ / độ cao chuyển lên hai góc trên để nhường chỗ cho nút cảm ứng; la bàn nằm giữa logo và hàng nút, màn hẹp thì xuống hàng thứ hai.
+
+"Thắng cảnh kế tiếp" chọn trong 4 sân bay, Thanh Nhai Thiên Môn, hồ Lôi Trì và đỉnh cao nhất Vân Châu: ưu tiên nơi ở phía trước (nơi ngay sau lưng tính như xa gấp 4), bỏ qua nơi đang đứng, giữ lựa chọn cũ cho tới khi có nơi tốt hơn rõ rệt. Giai đoạn 5 sẽ thay bằng cổng kế tiếp của lộ trình.
+
+**Cài đặt** (nút bánh răng hoặc Esc; game tạm dừng khi mở): chất lượng hình (Tự động / Mượt / Cân bằng / Đẹp / Điện ảnh / Tối đa — đổi ngay, riêng độ mịn địa hình đổi sau khi tải lại), ngôn ngữ (Tiếng Việt / English / 中文), đảo chiều ngóc/chúc (áp dụng cho chuột, phím mũi tên và cần gạt cảm ứng), hiện FPS, hướng dẫn, toàn màn hình (khi trình duyệt cho phép). Lưu trong localStorage.
 
 ## Mecha và vật lý bay
 
@@ -92,9 +110,9 @@ src/
   camera/    Chase camera (4 chế độ), spectator camera (debug)
   mech/      Nạp GLB, vật liệu sơn, biến hình, lửa động cơ, vệt hơi, dải lụa
   flight/    Thông số 3 dạng, mô hình bay, tự lái (hành trình / hạ cánh), điều khiển
-  ui/        i18n (vi/en/zh), loading/WebGL screens, overlay, touch pad, debug panel
+  ui/        i18n (vi/en/zh), loading/WebGL screens, HUD, settings panel, touch pad, debug panel
   audio/ missions/   (các giai đoạn sau)
-tests/       Vitest: heightfield, colliders, flight + autopilot, mech models, touch
+tests/       Vitest: heightfield, colliders, flight + autopilot, mech models, touch, landmarks
 ```
 
 ## Thế giới

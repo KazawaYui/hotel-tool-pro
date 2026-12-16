@@ -43,7 +43,7 @@ export class Controls {
       if (!this.enabled) return;
       if (document.pointerLockElement !== dom && !this.dragging) return;
       this.stick.x = clamp(this.stick.x + e.movementX * this.sensitivity, -1, 1);
-      this.stick.y = clamp(this.stick.y - e.movementY * this.sensitivity * (this.invertY ? -1 : 1), -1, 1);
+      this.stick.y = clamp(this.stick.y - e.movementY * this.sensitivity, -1, 1);
       this._moved = true;
     });
     window.addEventListener('keydown', (e) => {
@@ -81,7 +81,7 @@ export class Controls {
     const sx = Math.abs(this.stick.x) > 0.04 ? this.stick.x : 0;
     const sy = Math.abs(this.stick.y) > 0.04 ? this.stick.y : 0;
     inp.bank = clamp((has('KeyD', 'ArrowRight') ? 1 : 0) - (has('KeyA', 'ArrowLeft') ? 1 : 0) + sx, -1, 1);
-    inp.pitch = clamp((has('ArrowUp') ? 1 : 0) - (has('ArrowDown') ? 1 : 0) + sy, -1, 1);
+    let pitch = (has('ArrowUp') ? 1 : 0) - (has('ArrowDown') ? 1 : 0) + sy;
     inp.vertical = (has('Space') ? 1 : 0) - (has('KeyZ', 'ControlLeft', 'ControlRight') ? 1 : 0);
     inp.ab = has('ShiftLeft', 'ShiftRight');
     inp.brake = has('KeyB');
@@ -91,7 +91,7 @@ export class Controls {
     const tc = this.touch;
     if (tc?.enabled) {
       inp.bank = clamp(inp.bank + tc.x, -1, 1);
-      inp.pitch = clamp(inp.pitch + tc.y * (this.invertY ? -1 : 1), -1, 1);
+      pitch += tc.y;
       inp.vertical = clamp(inp.vertical + (tc.up ? 1 : 0) - (tc.down ? 1 : 0), -1, 1);
       inp.ab ||= tc.ab;
       inp.brake ||= tc.brake;
@@ -100,6 +100,8 @@ export class Controls {
       if (tc.throttleDrag || tc.throttlePending) inp.throttleTarget = tc.throttle;
       if (tc.throttleDrag) inp.manualThrottle = true;
     }
+    // "invert pitch" (settings) flips mouse, arrows and the touch stick alike
+    inp.pitch = clamp(pitch, -1, 1) * (this.invertY ? -1 : 1);
     return inp;
   }
 }

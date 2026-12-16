@@ -15,8 +15,10 @@ import { MODES } from '../flight/modes.js';
 import { FlightModel } from '../flight/FlightModel.js';
 import { Autopilot } from '../flight/Autopilot.js';
 import { Controls } from '../flight/Controls.js';
-import { InfoOverlay } from '../ui/InfoOverlay.js';
+import { Hud } from '../ui/Hud.js';
+import { SettingsPanel } from '../ui/SettingsPanel.js';
 import { TouchControls, wantsTouch } from '../ui/TouchControls.js';
+import { pickNextLandmark, bearingDeg } from '../world/landmarks.js';
 import { setLang, t } from '../ui/i18n.js';
 
 export class Game {
@@ -38,7 +40,10 @@ export class Game {
     this._lastPos = new THREE.Vector3();
     this.speed = 0;
     this.freeCam = false;
-    this._boundaryToast = 0;
+    this.paused = false;
+    this.landmark = null;
+    this._lmTimer = 0;
+    this._camDir = new THREE.Vector3();
     // dev: run the simulation N times per frame (?timescale=4)
     this.timeScale = Math.min(Math.max(Math.round(Number(params.get('timescale')) || 1), 1), 8);
   }
@@ -58,8 +63,15 @@ export class Game {
     this.chase = new ChaseCamera(this.camera, this.world);
     this.spectator = new SpectatorCamera(this.camera, this.canvas, this.world);
     this.spectator.enabled = false;
-    this.overlay = new InfoOverlay(document.getElementById('overlay'));
-    if (p.get('ui') === '0') this.overlay.root.hidden = true;
+    this.controls.invertY = !!this.settings.invertY;
+    this.hud = new Hud(document.getElementById('overlay'), { onSettings: () => this.settingsPanel.toggle() });
+    this.hud.setStats(this.settings.showStats !== false);
+    if (p.get('ui') === '0') this.hud.root.hidden = true;
+    this.settingsPanel = new SettingsPanel(this);
+    window.addEventListener('keydown', (e) => {
+      // Esc while the pointer is locked only releases it (browser rule)
+      if (e.code === 'Escape' && !e.repeat) this.settingsPanel.toggle();
+    });
     this._setupTouch();
     this._wireEvents();
 
@@ -102,7 +114,7 @@ export class Game {
   }
 
   _wireEvents() {
-    const ev = this.events, toast = (k, v, ms) => this.overlay.toast(t(k, v), ms);
+    const ev = this.events, toast = (k, v, ms) => this.hud.toast(t(k, v), ms);
     ev.on('transform', ({ to }) => toast('msg.transform', { mode: t(`mode.${to}`) }, 1600));
     ev.on('impact', ({ strength }) => this.chase.impact(strength * 0.8));
     ev.on('autopilot', ({ mode, reason, airport }) => {
@@ -121,14 +133,13 @@ export class Game {
   _setupTouch() {
     const p = this.params;
     this.touch = new TouchControls(document.body, {
-      onAction: (a) => this.controls.pressed.add(a),
-      onHelp: () => this.overlay.toggleHelp(),
+      onAction: (a) => (a === 'settings' ? this.settingsPanel.toggle() : this.controls.pressed.add(a)),
     });
     const enable = () => {
       if (this.touch.enabled) return;
       this.touch.enable();
       this.controls.touch = this.touch.state;
-      this.overlay.setTouch(true);
+      this.hud.setTouch(true);
       if (p.get('ui') === '0' || this.freeCam) this.touch.setVisible(false);
     };
     if (wantsTouch(p)) enable();
@@ -171,12 +182,12 @@ export class Game {
 
   setFreeCam(on) {
     this.freeCam = on;
-    this.spectator.enabled = on;
-    this.controls.enabled = !on;
+    this.spectator.enabled = on && !this.paused;
+    this.controls.enabled = !on && !this.paused;
     if (on) this.spectator.syncFromCamera();
     else this.chase.snap = true;
     if (this.touch?.enabled) this.touch.setVisible(!on && this.params.get('ui') !== '0');
-    this.overlay.setHelp(on ? 'spectatorHelp' : this.touch?.enabled ? 'touchHelp' : 'flightHelp');
+    this.hud.setHelp(on ? 'spectatorHelp' : this.touch?.enabled ? 'touchHelp' : 'flightHelp');
   }
 
   applyQuality() {
@@ -200,6 +211,29 @@ export class Game {
     setLang(lang);
   }
 
+  setInvertY(on) {
+    this.settings.invertY = on;
+    this.controls.invertY = on;
+    saveSettings(this.settings);
+  }
+
+  setShowStats(on) {
+    this.settings.showStats = on;
+    this.hud.setStats(on);
+    saveSettings(this.settings);
+  }
+
+  // Settings panel open: the simulation stops, the picture stays.
+  setPaused(on) {
+    this.paused = on;
+    this.controls.enabled = !on && !this.freeCam;
+    this.spectator.enabled = !on && this.freeCam;
+    this.controls.pressed.clear();
+    this.controls.keys.clear();
+    this.touch?.reset();
+    if (on && document.pointerLockElement) document.exitPointerLock?.();
+  }
+
   start() {
     this._last = performance.now();
     this.renderer.renderer.info.autoReset = false;
@@ -210,9 +244,9 @@ export class Game {
     const c = this.controls, f = this.flight;
     if (c.take('autoland')) this.autopilot.toggleLand(f);
     if (c.take('cruise')) this.autopilot.toggleCruise(f);
-    if (c.take('camera')) this.overlay.toast(t(`cam.${this.chase.cycle()}`), 1400);
-    if (c.take('map')) this.overlay.toast(t('msg.later5'), 1600);
-    if (c.take('sound')) this.overlay.toast(t('msg.later6'), 1600);
+    if (c.take('camera')) this.hud.toast(t(`cam.${this.chase.cycle()}`), 1400);
+    if (c.take('map')) this.hud.toast(t('msg.later5'), 1600);
+    if (c.take('sound')) this.hud.toast(t('msg.later6'), 1600);
     for (let i = 1; i <= 4; i++) if (c.take(`tp${i}`)) this.spawnAtAirport(i - 1);
     if (c.take('tp5')) this.spawnGate();
     if (c.take('tp0')) this.spawnOverview();
@@ -223,9 +257,8 @@ export class Game {
     if (this.freeCam) {
       this.spectator.update(dt);
       this.camera.updateMatrixWorld();
-      const dir = new THREE.Vector3();
-      this.camera.getWorldDirection(dir);
-      this.focus.copy(this.camera.position).addScaledVector(dir, 60);
+      this.camera.getWorldDirection(this._camDir);
+      this.focus.copy(this.camera.position).addScaledVector(this._camDir, 60);
       this.mech.update(dt, this.flight, this.camera);
     } else {
       const input = this.controls.update(dt);
@@ -236,12 +269,20 @@ export class Game {
       this.chase.update(dt, this.flight, this.mech);
       this.camera.updateMatrixWorld();
       this.focus.copy(this.flight.pos);
-      if (this.flight.boundary > 0.05 && performance.now() - this._boundaryToast > 5000) {
-        this._boundaryToast = performance.now();
-        this.overlay.toast(t('msg.boundary'));
-      }
     }
     this.world.update(dt, this.camera, this.focus);
+  }
+
+  // HUD warning, most urgent first.
+  _warning(f) {
+    if (f.onGround) return f.boundary > 0.05 ? 'boundary' : null;
+    const p = f.params, vy = f.vel.y;
+    const agl = f.pos.y - f.groundOffset - this.world.groundAt(f.pos.x, f.pos.z, f.pos.y - f.groundOffset);
+    // sinking faster than a hard landing and under ~3 s from the ground
+    if (vy < -(p.landSink + 8) && agl < Math.max(60, -vy * 3) && this.autopilot.mode !== 'autoland') return 'pullUp';
+    if (p.stall > 0 && f.speed < p.stall * 1.15 && f.status !== 'hover') return 'stall';
+    if (f.boundary > 0.05) return 'boundary';
+    return null;
   }
 
   frame() {
@@ -249,32 +290,55 @@ export class Game {
     const dt = Math.min((now - this._last) / 1000, 0.1);
     this._last = now;
     this.renderer.renderer.info.reset();
-    for (let i = 0; i < this.timeScale; i++) this._step(dt);
-    const tex = this.env.update(dt);
-    if (tex) this.mech.setEnvMap(tex);
+    if (!this.paused) {
+      for (let i = 0; i < this.timeScale; i++) this._step(dt);
+      const tex = this.env.update(dt);
+      if (tex) this.mech.setEnvMap(tex);
+    }
     this.renderer.render();
 
-    const f = this.flight;
-    if (!this.freeCam) this.touch.sync({ throttle: f.throttle, energy: f.energy, abLock: f.abLock, apMode: this.autopilot.mode });
+    const f = this.flight, ap = this.autopilot;
+    if (!this.freeCam) this.touch.sync({ throttle: f.throttle, energy: f.energy, abLock: f.abLock, apMode: ap.mode });
     const p = this.freeCam ? this.camera.position : f.pos;
     this.speed = dt > 0 ? this._lastPos.distanceTo(p) / dt : 0;
     this._lastPos.copy(p);
-    this.overlay.update(dt, {
+
+    // compass heading (degrees clockwise from north = -Z)
+    let heading;
+    if (this.freeCam) {
+      this.camera.getWorldDirection(this._camDir);
+      heading = bearingDeg(this._camDir.x, this._camDir.z);
+    } else heading = ((((-f.heading * 180) / Math.PI) % 360) + 360) % 360;
+    this._lmTimer -= dt;
+    if (this._lmTimer <= 0 || !this.landmark) {
+      this._lmTimer = 0.5;
+      this.landmark = pickNextLandmark(p.x, p.z, heading, this.landmark?.lm.id);
+    } else {
+      const lm = this.landmark.lm;
+      this.landmark.d = Math.hypot(lm.x - p.x, lm.z - p.z);
+      this.landmark.bearing = bearingDeg(lm.x - p.x, lm.z - p.z);
+    }
+
+    this.hud.update(dt, {
       region: this.world.regionAt(p.x, p.z),
-      position: p,
       timeOfDay: this.world.sky.timeOfDay,
       renderInfo: this.renderer.renderer.info.render,
-      terrain: this.world.terrain.stats,
-      trees: this.world.trees.instances,
+      heading,
+      landmark: this.landmark,
+      autopilot: ap.mode ? { mode: ap.mode, phase: ap.phase, speed: ap.speed, altitude: ap.altitude, airport: ap.airport?.id } : null,
       flight: this.freeCam ? null : {
         mode: f.morph ? f.morph.to : f.mode,
         status: f.status,
-        phase: this.autopilot.mode === 'autoland' ? this.autopilot.phase : '',
         speed: f.vel.length(),
         throttle: f.throttle,
         energy: f.energy,
         abLock: f.abLock,
+        ab: f.ab,
+        altitude: f.pos.y - f.groundOffset,
         agl: f.pos.y - f.groundOffset - this.world.groundAt(f.pos.x, f.pos.z, f.pos.y - f.groundOffset),
+        vs: f.vel.y,
+        distance: f.distance,
+        warning: this._warning(f),
       },
     });
   }

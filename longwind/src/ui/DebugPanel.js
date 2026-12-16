@@ -10,8 +10,6 @@ export function createDebugPanel(game) {
     time: sky.timeOfDay,
     dayLength: sky.dayLengthMin,
     paused: sky.paused,
-    quality: game.settings.quality,
-    lang: game.settings.lang,
     exposure: game.renderer.renderer.toneMappingExposure,
     bloom: game.renderer.bloom.strength,
   };
@@ -22,8 +20,9 @@ export function createDebugPanel(game) {
   f1.add(state, 'exposure', 0.3, 2.5, 0.05).name('Exposure').onChange((v) => { game.renderer.renderer.toneMappingExposure = v; });
   f1.add(state, 'bloom', 0, 2, 0.05).name('Bloom').onChange((v) => { game.renderer.bloom.strength = v; });
   const f2 = gui.addFolder('Settings');
-  f2.add(state, 'quality', QUALITY_ORDER).name('Quality').onChange((v) => game.setQuality(v));
-  f2.add(state, 'lang', LANGS).name('Language').onChange((v) => game.setLanguage(v));
+  // bound to game.settings so changes from the settings panel show here too
+  f2.add(game.settings, 'quality', QUALITY_ORDER).name('Quality').listen().onChange((v) => game.setQuality(v));
+  f2.add(game.settings, 'lang', LANGS).name('Language').listen().onChange((v) => game.setLanguage(v));
   const f3 = gui.addFolder('Flight');
   const fl = { freeCam: game.freeCam, transform: () => game.flight.requestTransform() };
   f3.add(fl, 'freeCam').name('Free camera').listen().onChange((v) => game.setFreeCam(v));

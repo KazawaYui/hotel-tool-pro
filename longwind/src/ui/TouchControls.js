@@ -2,7 +2,7 @@
 //   Left side: a floating stick (appears under the thumb). Up = nose up,
 //   sideways = bank. Right side: throttle slider (absolute), hold buttons
 //   Up / Down / Afterburner / Brake and the two dodge rolls. Top right:
-//   transform, cruise, auto-land, camera, help and full screen.
+//   transform, cruise, auto-land, camera and settings.
 // The buttons feed the same input as the keyboard (see Controls.js): hold
 // buttons and the stick are read every frame from `state`, taps become the
 // same edge-triggered actions as Q/E/T/F/G/C.
@@ -46,8 +46,7 @@ const ICON = {
   cruise: svg('M5 7l5 5-5 5M12 7l5 5-5 5'),
   land: svg('M12 4v10M7 9l5 5 5-5M4 20h16'),
   camera: svg('M8 7l1.5-3h5L16 7', '<rect x="3" y="7" width="18" height="13" rx="2.5"/><circle cx="12" cy="13.5" r="3.6"/>'),
-  help: svg('M9.2 9a3 3 0 1 1 4.3 2.7c-.9.5-1.5 1.1-1.5 2.1v.7M12 18h.01'),
-  full: svg('M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5'),
+  settings: svg('M12 2.5v2.6M12 18.9v2.6M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M2.5 12h2.6M18.9 12h2.6M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8', '<circle cx="12" cy="12" r="3.2"/>'),
 };
 
 // [id, icon, label key, kind]; hold buttons set state[id], taps emit actions.
@@ -66,16 +65,14 @@ const TOP = [
   ['cruise', 'cruise', 'touch.cruise'],
   ['autoland', 'land', 'touch.land'],
   ['camera', 'camera', 'touch.camera'],
-  ['help', 'help', 'touch.help'],
-  ['fullscreen', 'full', 'touch.full'],
+  ['settings', 'settings', 'touch.settings'],
 ];
 
 export class TouchControls {
-  // onAction(name): tap actions (rollLeft, transform, cruise, …)
-  constructor(root, { onAction, onHelp } = {}) {
+  // onAction(name): tap actions (rollLeft, transform, cruise, …, settings)
+  constructor(root, { onAction } = {}) {
     this.root = root;
     this.onAction = onAction;
-    this.onHelp = onHelp;
     this.enabled = false;
     this.state = {
       enabled: false,
@@ -152,7 +149,6 @@ export class TouchControls {
     this._bindThrottle();
     for (const [id] of HOLD) this._bindHold(this.btn[id], id);
     for (const [id] of [...ROLLS, ...TOP]) this._bindTap(this.btn[id], id);
-    if (!document.fullscreenEnabled || !document.documentElement.requestFullscreen) this.btn.fullscreen.hidden = true;
   }
 
   refreshText() {
@@ -191,20 +187,8 @@ export class TouchControls {
       b.classList.add('pressed');
       setTimeout(() => b.classList.remove('pressed'), 140);
       navigator.vibrate?.(8);
-      if (id === 'help') this.onHelp?.();
-      else if (id === 'fullscreen') this._toggleFullscreen();
-      else this.onAction?.(id);
+      this.onAction?.(id);
     });
-  }
-
-  async _toggleFullscreen() {
-    try {
-      if (document.fullscreenElement) await document.exitFullscreen();
-      else {
-        await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
-        await screen.orientation?.lock?.('landscape').catch(() => {});
-      }
-    } catch { /* not allowed here (e.g. inside a frame) */ }
   }
 
   _bindStick() {
