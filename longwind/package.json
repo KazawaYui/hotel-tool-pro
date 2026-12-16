@@ -4,10 +4,14 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "predev": "node scripts/pack-models.mjs",
     "dev": "vite",
+    "prebuild": "node scripts/pack-models.mjs",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "vitest run"
+    "pretest": "node scripts/pack-models.mjs",
+    "test": "vitest run",
+    "models": "node scripts/pack-models.mjs"
   },
   "dependencies": {
     "lil-gui": "^0.21.0",

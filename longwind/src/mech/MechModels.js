@@ -1,4 +1,4 @@
-// Loads the three forms (fighter / hybrid / mech) from GLB, converts them to
+// Loads the three forms (fighter / hybrid / mech) from GLB data, converts them to
 // this game's axes (Y up, nose toward -Z, metres), merges the parts by paint
 // slot and stores per-part data for the transform effect. If a file is
 // missing or broken, a simple procedural model built from boxes is used.
@@ -9,7 +9,8 @@ import { MODES } from '../flight/modes.js';
 import { buildFallbackParts } from './fallbackModels.js';
 
 export const MECH_SCALE = 2.2;
-const FILES = { fighter: 'models/mech_fighter.glb', hybrid: 'models/mech_hybrid.glb', mech: 'models/mech_robot.glb' };
+// GLB files packed as base64 JSON by scripts/pack-models.mjs (sources in models/).
+const FILES = { fighter: 'models/mech_fighter.json', hybrid: 'models/mech_hybrid.json', mech: 'models/mech_robot.json' };
 
 // Source models are Z-up with the nose toward -Y: (x, y, z) → (-x, z, y).
 const AXIS = new THREE.Matrix4().set(-1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 1);
@@ -48,7 +49,7 @@ export async function loadMechModels(onPart) {
   for (const mode of MODES) {
     let parts, source = 'glb';
     try {
-      const gltf = await loader.loadAsync(FILES[mode]);
+      const gltf = await loader.parseAsync(await fetchPackedGlb(FILES[mode]), '');
       parts = partsFromGltf(gltf);
       if (!parts.length) throw new Error('no meshes');
     } catch (err) {
@@ -61,6 +62,21 @@ export async function loadMechModels(onPart) {
     onPart?.(mode);
   }
   return out;
+}
+
+export function decodePackedGlb(packed) {
+  if (packed?.format !== 'glb-base64') throw new Error('not a packed GLB');
+  const bin = atob(packed.data);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  if (bytes.length !== packed.bytes) throw new Error('packed GLB has the wrong size');
+  return bytes.buffer;
+}
+
+async function fetchPackedGlb(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+  return decodePackedGlb(await res.json());
 }
 
 function partsFromGltf(gltf) {

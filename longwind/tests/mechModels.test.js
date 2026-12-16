@@ -2,14 +2,14 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { processParts, slotFor, MECH_SCALE } from '../src/mech/MechModels.js';
+import { processParts, slotFor, decodePackedGlb, MECH_SCALE } from '../src/mech/MechModels.js';
 import { buildFallbackParts } from '../src/mech/fallbackModels.js';
 
 const FILES = { fighter: 'mech_fighter.glb', hybrid: 'mech_hybrid.glb', mech: 'mech_robot.glb' };
 const AXIS = new THREE.Matrix4().set(-1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 1);
 
 async function loadParts(file) {
-  const buf = readFileSync(new URL(`../public/models/${file}`, import.meta.url));
+  const buf = readFileSync(new URL(`../models/${file}`, import.meta.url));
   const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
   const gltf = await new GLTFLoader().parseAsync(ab, '');
   const base = new THREE.Matrix4().makeScale(MECH_SCALE, MECH_SCALE, MECH_SCALE).multiply(AXIS);
@@ -61,6 +61,15 @@ describe('mech models', () => {
       }
     });
   }
+
+  it('packed JSON decodes to the original GLB bytes', () => {
+    for (const file of Object.values(FILES)) {
+      const glb = readFileSync(new URL(`../models/${file}`, import.meta.url));
+      const packed = JSON.parse(readFileSync(new URL(`../public/models/${file.replace('.glb', '.json')}`, import.meta.url), 'utf8'));
+      const ab = decodePackedGlb(packed);
+      expect(Buffer.from(ab).equals(glb)).toBe(true);
+    }
+  });
 
   it('procedural fallback models produce the same structure', () => {
     for (const mode of ['fighter', 'hybrid', 'mech']) {

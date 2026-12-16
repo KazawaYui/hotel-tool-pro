@@ -58,7 +58,7 @@ Tab (bản đồ) và M (âm thanh) chỉ hiện thông báo; có ở giai đo�
 | Bán biến | 594 km/h (880) | Lơ lửng tại chỗ, cất/hạ thẳng đứng |
 | Cơ giáp | 342 km/h (540) | Lơ lửng, quay tại chỗ, đứng thẳng và nghiêng người theo tốc độ |
 
-- **Mô hình**: 3 file GLB người dùng cung cấp (`public/models/`), xoay Z-up → Y-up, phóng ×2,2 (chiến cơ dài ~14,6 m), gộp theo ô màu sơn → 6–8 draw call mỗi dạng. Thiếu file thì dùng mô hình khối dựng sẵn (`fallbackModels.js`).
+- **Mô hình**: 3 file GLB người dùng cung cấp (`models/`; `npm run models` đóng gói thành `public/models/*.json` dạng base64 vì một số nơi host tĩnh không phục vụ đuôi `.glb` — tự chạy trước `dev`/`build`/`test`), xoay Z-up → Y-up, phóng ×2,2 (chiến cơ dài ~14,6 m), gộp theo ô màu sơn → 6–8 draw call mỗi dạng. Thiếu file thì dùng mô hình khối dựng sẵn (`fallbackModels.js`).
 - **Biến hình** 1,1 s: các mảnh của dạng cũ co về thân, mảnh dạng mới mọc ra (vòng ngoài sau cùng) kèm ánh xanh, làm trong vertex shader; thông số bay chuyển dần giữa hai dạng.
 - **Vật lý** (arcade): lực đẩy theo ga, lực cản tăng theo bình phương tốc độ, trọng lực theo góc leo, nghiêng tự rẽ. Va địa hình / cột đá / đảo bay thì bật lại và mất tốc độ, không chết. Chạm đất nhẹ (chìm chậm, cánh gần thăng bằng) thì hạ cánh.
 - **Tự lái**: chiến cơ bay tới điểm tiếp cận cách đường băng 2,6 km, xuống theo dốc 4°, vê đầu, chạm bánh, phanh; Bán biến / Cơ giáp bay tới bãi tròn rồi hạ thẳng. Hành trình nhìn trước ~10 giây đường bay để leo qua núi và cột đá.
