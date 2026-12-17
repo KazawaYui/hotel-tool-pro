@@ -14,9 +14,11 @@ const LOCALE = { vi: 'vi-VN', en: 'en-US', zh: 'zh-CN' };
 const CARDINAL = { 0: 'cmp.N', 90: 'cmp.E', 180: 'cmp.S', 270: 'cmp.W' };
 const GEAR =
   '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v2.6M12 18.9v2.6M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M2.5 12h2.6M18.9 12h2.6M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg>';
+const WRENCH =
+  '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0 5 5L21 12.6a6 6 0 0 1-7.6 1.2L6 21.2a2 2 0 0 1-2.8-2.8l7.4-7.4a6 6 0 0 1 1.2-7.6l1.3 1.3a4 4 0 0 0 1.6 1.6z"/></svg>';
 
 export class Hud {
-  constructor(root, { onSettings } = {}) {
+  constructor(root, { onSettings, onHangar } = {}) {
     this.root = root;
     root.innerHTML = `
       <div class="brand">
@@ -46,7 +48,8 @@ export class Hud {
       <div class="hint"></div>
       <div class="toast" hidden></div>
       <div class="hud-stats"></div>
-      <button type="button" class="hud-gear">${GEAR}</button>`;
+      <button type="button" class="hud-gear hud-hangar">${WRENCH}</button>
+      <button type="button" class="hud-gear hud-settings">${GEAR}</button>`;
     const q = (s) => root.querySelector(s);
     this.title = q('.brand-title');
     this.regionEl = q('.region-name');
@@ -68,8 +71,10 @@ export class Hud {
     this.hint = q('.hint');
     this.toastEl = q('.toast');
     this.stats = q('.hud-stats');
-    this.gear = q('.hud-gear');
+    this.gear = q('.hud-settings');
     this.gear.addEventListener('click', () => onSettings?.());
+    this.hangarBtn = q('.hud-hangar');
+    this.hangarBtn.addEventListener('click', () => onHangar?.());
 
     this.region = '';
     this.helpKey = 'flightHelp';
@@ -116,6 +121,8 @@ export class Hud {
     this.hint.textContent = t('clickToLook');
     this.gear.title = t('settings.title');
     this.gear.setAttribute('aria-label', t('settings.title'));
+    this.hangarBtn.title = t('hangar.title');
+    this.hangarBtn.setAttribute('aria-label', t('hangar.title'));
     for (const n of this.root.querySelectorAll('[data-t]')) n.textContent = t(n.dataset.t);
     for (const s of this._labels) {
       const d = Number(s.dataset.deg);
@@ -160,6 +167,11 @@ export class Hud {
     this.toastEl.classList.add('show');
     clearTimeout(this._toastTimer);
     this._toastTimer = setTimeout(() => { this.toastEl.hidden = true; }, ms);
+  }
+
+  hideToast() {
+    clearTimeout(this._toastTimer);
+    this.toastEl.hidden = true;
   }
 
   // Distance: metres below 1 km, else km with one decimal.

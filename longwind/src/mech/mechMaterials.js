@@ -1,6 +1,6 @@
 // Paint slots of the mech. Each form gets its own set (so each can carry its
 // own transform progress), but all sets follow the same paint scheme, which
-// the hangar (stage 4) will edit.
+// the hangar edits (see hangar/config.js).
 import * as THREE from 'three';
 
 export const SLOTS = ['frame', 'primary', 'secondary', 'accent', 'metal', 'trim', 'energy', 'engine'];
@@ -18,6 +18,9 @@ export const ARMOR = {
   matte: { roughness: 0.82, metalness: 0.05 },
   ceramic: { roughness: 0.2, metalness: 0.0 },
 };
+
+// Linear RGB of the silk ribbon (deep red).
+export const RIBBON_COLOR = [0.5, 0.012, 0.018];
 
 const ENERGY = new THREE.Color(0.14, 0.8, 0.91);
 export const ENGINE_COLOR = new THREE.Color(0.25, 0.75, 1.0);

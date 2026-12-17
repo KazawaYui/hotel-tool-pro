@@ -130,9 +130,10 @@ export class FlightModel {
     this._composeVelocity();
   }
 
-  requestTransform() {
-    if (this.morph) return false;
-    this.morph = { from: this.mode, to: nextMode(this.mode), t: 0, switched: false };
+  // Next form in the cycle, or straight to `to` (hangar).
+  requestTransform(to = nextMode(this.mode)) {
+    if (this.morph || to === this.mode) return false;
+    this.morph = { from: this.mode, to, t: 0, switched: false };
     this.events?.emit('transform', { from: this.morph.from, to: this.morph.to });
     return true;
   }

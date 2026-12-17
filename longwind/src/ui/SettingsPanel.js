@@ -1,5 +1,5 @@
 // Settings / pause panel: quality, language, inverted pitch, fps line,
-// help and full screen. Opens with the gear button, Esc, or the touch pad's
+// help, full screen and the way into the hangar. Opens with the gear button, Esc, or the touch pad's
 // gear; the game is paused while it is open.
 import { QUALITY_ORDER, resolveQuality } from '../core/quality.js';
 import { LANGS, t, onLangChange } from './i18n.js';
@@ -15,7 +15,9 @@ export class SettingsPanel {
     this.el.id = 'settings';
     this.el.hidden = true;
     document.body.appendChild(this.el);
-    this._openedAt = 0;
+    this._armed = false;
+    // only a press that started inside the panel counts (see _click)
+    this.el.addEventListener('pointerdown', () => { this._armed = true; });
     this.el.addEventListener('click', (e) => this._click(e));
     onLangChange(() => { if (this.open) this.render(); });
   }
@@ -26,7 +28,7 @@ export class SettingsPanel {
     if (this.open) return;
     this.render();
     this.el.hidden = false;
-    this._openedAt = performance.now();
+    this._armed = false;
     this.game.setPaused(true);
     this.el.querySelector('[data-act="close"].primary')?.focus({ preventScroll: true });
   }
@@ -63,6 +65,7 @@ export class SettingsPanel {
           ${toggle('stats', s.showStats !== false, 'settings.stats')}
         </div>
         <div class="st-actions">
+          <button type="button" data-act="hangar">${t('hangar.title')}</button>
           <button type="button" data-act="help">${t('settings.help')}</button>
           ${canFullscreen() ? `<button type="button" data-act="fullscreen">${t('settings.fullscreen')}</button>` : ''}
           <button type="button" data-act="close" class="primary">${t('settings.resume')}</button>
@@ -71,9 +74,11 @@ export class SettingsPanel {
   }
 
   _click(e) {
-    // a touch that opened the panel (touch pad gear) is followed by a click
-    // landing on the new backdrop: ignore clicks right after opening
-    if (performance.now() - this._openedAt < 400) return;
+    // The touch that opened the panel (touch pad gear) is followed by a
+    // click that lands on the new backdrop, late on a slow phone. Ignore
+    // clicks whose press did not start in the panel (keyboard clicks have
+    // detail 0 and no press).
+    if (!this._armed && e.detail !== 0) return;
     if (e.target === this.el) { this.hide(); return; } // backdrop
     const b = e.target.closest('[data-act]');
     if (!b) return;
@@ -84,6 +89,7 @@ export class SettingsPanel {
       case 'invert': g.setInvertY(!s.invertY); break;
       case 'stats': g.setShowStats(s.showStats === false); break;
       case 'help': this.hide(); g.hud.toggleHelp(true); return;
+      case 'hangar': g.openHangar(); return;
       case 'fullscreen': toggleFullscreen(); return;
       case 'close': this.hide(); return;
       default: return;

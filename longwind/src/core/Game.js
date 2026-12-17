@@ -19,6 +19,7 @@ import { Hud } from '../ui/Hud.js';
 import { SettingsPanel } from '../ui/SettingsPanel.js';
 import { TouchControls, wantsTouch } from '../ui/TouchControls.js';
 import { pickNextLandmark, bearingDeg } from '../world/landmarks.js';
+import { loadHangar, saveHangar, applyToMech, sanitize } from '../hangar/config.js';
 import { setLang, t } from '../ui/i18n.js';
 
 export class Game {
@@ -44,6 +45,8 @@ export class Game {
     this.landmark = null;
     this._lmTimer = 0;
     this._camDir = new THREE.Vector3();
+    this.hangar = null; // created the first time the hangar opens
+    this.hangarOpen = false;
     // dev: run the simulation N times per frame (?timescale=4)
     this.timeScale = Math.min(Math.max(Math.round(Number(params.get('timescale')) || 1), 1), 8);
   }
@@ -53,8 +56,10 @@ export class Game {
     this.world = new World(this.scene, this.events);
     await this.world.init(this.quality.heightRes, (v, stage) => onProgress?.(v * 0.94, stage));
     onProgress?.(0.95, 'mech');
-    const models = await loadMechModels();
+    const models = (this.models = await loadMechModels());
     this.mech = new Mech(this.scene, models);
+    this.hangarConfig = loadHangar();
+    applyToMech(this.mech, this.hangarConfig);
     this.env = new MechEnvironment(this.renderer.renderer);
     this.flight = new FlightModel(this.world, this.events);
     this.flight.setGroundOffsets(this.mech.groundOffsets);
@@ -64,19 +69,25 @@ export class Game {
     this.spectator = new SpectatorCamera(this.camera, this.canvas, this.world);
     this.spectator.enabled = false;
     this.controls.invertY = !!this.settings.invertY;
-    this.hud = new Hud(document.getElementById('overlay'), { onSettings: () => this.settingsPanel.toggle() });
+    this.hud = new Hud(document.getElementById('overlay'), {
+      onSettings: () => this.settingsPanel.toggle(),
+      onHangar: () => this.openHangar(),
+    });
     this.hud.setStats(this.settings.showStats !== false);
     if (p.get('ui') === '0') this.hud.root.hidden = true;
     this.settingsPanel = new SettingsPanel(this);
     window.addEventListener('keydown', (e) => {
       // Esc while the pointer is locked only releases it (browser rule)
-      if (e.code === 'Escape' && !e.repeat) this.settingsPanel.toggle();
+      if (e.code !== 'Escape' || e.repeat) return;
+      if (this.hangarOpen) this.hangarPanel.cancel();
+      else if (!this._hangarLoading) this.settingsPanel.toggle();
     });
     this._setupTouch();
     this._wireEvents();
 
     if (p.get('t')) this.world.sky.timeOfDay = Number(p.get('t'));
-    const mode = MODES.includes(p.get('mode')) ? p.get('mode') : 'fighter';
+    // start in the form chosen in the hangar unless ?mode= says otherwise
+    const mode = MODES.includes(p.get('mode')) ? p.get('mode') : this.hangarConfig.form;
     const spawn = p.get('spawn');
     if (spawn === 'gate') this.spawnGate(mode);
     else if (spawn === 'overview') this.spawnOverview(mode);
@@ -110,7 +121,83 @@ export class Game {
     this.mech.setCompileVisibility(true);
     await this.renderer.renderer.compileAsync(this.scene, this.camera);
     this.mech.setCompileVisibility(false);
-    window.addEventListener('resize', () => this.renderer.resize(this.camera));
+    window.addEventListener('resize', () => {
+      this.renderer.resize(this.camera);
+      if (this.hangarOpen) this._layoutHangar();
+    });
+    if (p.get('hangar') === '1') await this.openHangar();
+  }
+
+  // ---- hangar (stage 4) ----
+  async openHangar() {
+    if (this.hangarOpen || this._hangarLoading) return;
+    this.settingsPanel.hide();
+    this.setPaused(true);
+    if (!this.hangar) {
+      this._hangarLoading = true;
+      this.hud.toast(t('hangar.loading'), 4000);
+      try {
+        const [{ Hangar }, { HangarPanel }] = await Promise.all([import('../hangar/Hangar.js'), import('../hangar/HangarPanel.js')]);
+        this.hangar = new Hangar(this.renderer.renderer, this.models);
+        this.hangarPanel = new HangarPanel({
+          onPreview: (cfg) => this.hangar.preview(cfg),
+          onCancel: () => this.closeHangar(),
+          onAssemble: (cfg) => this._assemble(cfg),
+        });
+        await this.hangar.prepare();
+      } catch (err) {
+        console.error(err);
+        this.hangar = null;
+        this._hangarLoading = false;
+        this.setPaused(false);
+        this.hud.toast(t('hangar.failed'), 3000);
+        return;
+      }
+      this._hangarLoading = false;
+      this.hud.hideToast();
+    }
+    this.hangarOpen = true;
+    document.body.classList.add('in-hangar');
+    this.hangar.key.castShadow = this.quality.shadowMap > 0;
+    this.hangarPanel.show(this.hangarConfig);
+    this._layoutHangar();
+    this.hangar.show(this.hangarConfig);
+    this.renderer.setView(this.hangar.scene, this.hangar.camera);
+  }
+
+  closeHangar() {
+    if (!this.hangarOpen) return;
+    this.hangarOpen = false;
+    this.hangar.hide();
+    this.hangarPanel.hide();
+    this.renderer.setView();
+    document.body.classList.remove('in-hangar');
+    this.mech.resetEffects();
+    this.chase.snap = true;
+    this.setPaused(false);
+  }
+
+  // shift the picture into the part of the screen the panel leaves free
+  _layoutHangar() {
+    const w = window.innerWidth, h = window.innerHeight;
+    const r = this.hangarPanel.panel?.getBoundingClientRect();
+    let offX = 0, offY = 0;
+    if (r && r.width > 0) {
+      if (r.top > h * 0.25) offY = Math.max(0, (h - r.top) / 2); // panel along the bottom
+      else offX = Math.max(0, (w - r.left) / 2); // panel on the right
+    }
+    this.hangar.resize(w, h, offX, offY);
+  }
+
+  async _assemble(cfg) {
+    await this.hangar.assemble();
+    this.hangarConfig = sanitize(cfg);
+    saveHangar(this.hangarConfig);
+    applyToMech(this.mech, this.hangarConfig);
+    this.closeHangar();
+    const f = this.flight;
+    if (this.hangarConfig.form !== (f.morph ? f.morph.to : f.mode)) f.requestTransform(this.hangarConfig.form);
+    this.hud.toast(t('msg.assembled'), 2200);
   }
 
   _wireEvents() {
@@ -290,6 +377,11 @@ export class Game {
     const dt = Math.min((now - this._last) / 1000, 0.1);
     this._last = now;
     this.renderer.renderer.info.reset();
+    if (this.hangarOpen) {
+      this.hangar.update(dt);
+      this.renderer.render();
+      return;
+    }
     if (!this.paused) {
       for (let i = 0; i < this.timeScale; i++) this._step(dt);
       const tex = this.env.update(dt);

@@ -49,6 +49,8 @@ export class Mech {
     scene.add(this.ribbon.mesh);
     this.time = 0;
     this.hidden = false;
+    this.showRibbon = true; // hangar options
+    this.showVapour = true;
   }
 
   get groundOffsets() {
@@ -59,6 +61,10 @@ export class Mech {
 
   setPaint(paint) {
     for (const f of Object.values(this.forms)) applyPaint(f.mats, paint);
+  }
+
+  setRibbonColor(lin) {
+    this.ribbon.material.color.setRGB(lin[0], lin[1], lin[2]);
   }
 
   setEnvMap(tex) {
@@ -90,9 +96,15 @@ export class Mech {
     return out.setFromEuler(_e);
   }
 
+  // f: the flight state (FlightModel, or the hangar's display state).
+  // A morph whose `from` is not a form (e.g. 'none') builds the mech up
+  // from nothing: the hangar's assembly animation.
   update(dt, f, camera) {
     this.time += dt;
     const m = f.morph;
+    const from = m && this.forms[m.from] ? m.from : m?.to;
+    const to = m && this.forms[m.to] ? m.to : from;
+    const assembling = !!m && (from !== m.from || to !== m.to);
     const power = f.throttle * 0.75 + (f.ab ? 0.6 : 0);
     for (const mode of MODES) {
       const form = this.forms[mode];
@@ -108,17 +120,17 @@ export class Mech {
 
     this.group.position.copy(f.pos);
     if (m) {
-      this.orientation(m.from, f, _qa);
-      this.orientation(m.to, f, _qb);
+      this.orientation(from, f, _qa);
+      this.orientation(to, f, _qb);
       this.group.quaternion.slerpQuaternions(_qa, _qb, smoothstep(0, 1, m.t));
     } else this.orientation(f.mode, f, this.group.quaternion);
     this.group.updateMatrixWorld(true);
 
     // Vapour: strong in hard turns and pulls, light at very high speed.
-    const dom = this.forms[m ? (m.t < 0.5 ? m.from : m.to) : f.mode];
+    const dom = this.forms[m ? (m.t < 0.5 ? from : to) : f.mode];
     const gLoad = (Math.abs(f.turnRate) + Math.abs(f.pitchVel)) * f.speed / 9.81;
     let vapour = clamp((gLoad - 1.2) / 3.5, 0, 1) * 0.85 + smoothstep(230, 440, f.speed) * 0.4 + (f.ab ? 0.15 : 0);
-    vapour = f.onGround ? 0 : clamp(vapour, 0, 1) * dom.build;
+    vapour = f.onGround || !this.showVapour ? 0 : clamp(vapour, 0, 1) * dom.build;
     for (let i = 0; i < 2; i++) {
       _v.copy(dom.data.anchors.wingtips[i]).applyMatrix4(this.group.matrixWorld);
       this.trails[i].update(this.time, _v, vapour, camera.position);
@@ -126,12 +138,13 @@ export class Mech {
     }
 
     // Ribbon anchor slides between forms while transforming.
-    if (m) _v.copy(this.models[m.from].anchors.ribbon).lerp(this.models[m.to].anchors.ribbon, smoothstep(0.25, 0.75, m.t));
+    if (m) _v.copy(this.models[from].anchors.ribbon).lerp(this.models[to].anchors.ribbon, smoothstep(0.25, 0.75, m.t));
     else _v.copy(dom.data.anchors.ribbon);
     _v.applyMatrix4(this.group.matrixWorld);
     _up.set(0, 1, 0).applyQuaternion(this.group.quaternion);
     _back.set(0, 0, 1).applyQuaternion(this.group.quaternion);
-    this.ribbon.mesh.visible = !this.hidden;
+    // no ribbon floating in the air while the hangar takes the mech apart
+    this.ribbon.mesh.visible = !this.hidden && this.showRibbon && (!assembling || dom.build > 0.35);
     this.ribbon.update(dt, this.time, _v, f.speed, _up, _back);
   }
 

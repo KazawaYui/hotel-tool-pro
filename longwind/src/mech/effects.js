@@ -1,6 +1,7 @@
 // Mech effects: engine flames, wingtip vapour trails and the red silk ribbon.
 import * as THREE from 'three';
 import { shared } from '../world/shared.js';
+import { RIBBON_COLOR } from './mechMaterials.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -199,7 +200,7 @@ export class Ribbon {
     geo.setIndex(index);
     this.geometry = geo;
     this.material = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(0.5, 0.012, 0.018),
+      color: new THREE.Color(...RIBBON_COLOR),
       emissive: new THREE.Color(0.32, 0.0, 0.01),
       emissiveIntensity: 0.25,
       envMapIntensity: 0.35,

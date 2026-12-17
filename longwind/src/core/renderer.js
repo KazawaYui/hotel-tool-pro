@@ -26,11 +26,14 @@ export class Renderer {
     r.shadowMap.type = THREE.PCFShadowMap;
     this.composer = null;
     this.bloom = null;
+    this.view = null; // another scene to show instead (hangar)
     this.size = new THREE.Vector2();
   }
 
   configure(quality, scene, camera) {
     const r = this.renderer;
+    this._scene = scene;
+    this._camera = camera;
     r.setPixelRatio(quality.pixelRatio);
     r.setSize(window.innerWidth, window.innerHeight, false);
     this.composer?.dispose();
@@ -38,11 +41,21 @@ export class Renderer {
     this.composer = new EffectComposer(r, rt);
     this.composer.setPixelRatio(quality.pixelRatio);
     this.composer.setSize(window.innerWidth, window.innerHeight);
-    this.composer.addPass(new RenderPass(scene, camera));
+    this.renderPass = new RenderPass(this.view?.scene ?? scene, this.view?.camera ?? camera);
+    this.composer.addPass(this.renderPass);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth / 2, window.innerHeight / 2), 0.6, 0.45, 1.15);
     this.bloom.enabled = quality.bloom;
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
+  }
+
+  // Render another scene through the same post chain (the hangar); null = back.
+  setView(scene = null, camera = null) {
+    this.view = scene ? { scene, camera } : null;
+    if (this.renderPass) {
+      this.renderPass.scene = scene ?? this._scene;
+      this.renderPass.camera = camera ?? this._camera;
+    }
   }
 
   resize(camera) {
