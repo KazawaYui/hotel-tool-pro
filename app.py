@@ -292,6 +292,7 @@ NAT_NORM = {
     "adecbaigian": "AZE - Azerbaijan",
     "africasouth": "ZAF - South Africa",
     "aicap": "EGY - Egypt",
+    "ailoan": "TWN - Taiwan",
     "airolen": "IRL - Ireland",
     "aixolen": "ISL - Iceland",
     "albania": "ALB - Albania",
@@ -340,6 +341,9 @@ NAT_NORM = {
     "bradin": "BRA - Brazil",
     "brazil": "BRA - Brazil",
     "britishindiaoceanterritory": "IOT - British India Ocean Territory",
+    "brunei": "BRN - Bruney",
+    "bruneidarussalam": "BRN - Bruney",
+    "bruney": "BRN - Bruney",
     "bulgaria": "BGR - Bulgaria",
     "bungari": "BGR - Bulgaria",
     "buockinaphaxo": "BFA - Burkina Faso",
@@ -347,19 +351,22 @@ NAT_NORM = {
     "burundi": "BDI - Burundi",
     "buruni": "BDI - Burundi",
     "butan": "BTN - Bhutan",
+    "cambodia": "KHM - Cambodia",
     "cameroon": "CMR - Cameroon",
     "camorun": "CMR - Cameroon",
+    "campuchia": "KHM - Cambodia",
     "canada": "CAN - Canada",
     "capeverde": "CPV - Cape Verde",
     "capve": "CPV - Cape Verde",
     "chad": "TCD - Chad",
     "charapxyri": "SYR - Syrian Arab Republic",
+    "chdcndlao": "LAO - Lao Peoples Democratic Republic",
     "chdcndtrieutien": "PRK - Korea Democratic Peoples Republic of",
     "chhanquoc": "KOR - Korea (South)",
     "chhoigiaoiran": "IRN - Iran Ilasmic Republic of",
     "chile": "CHL - Chile",
     "china": "CHN - China",
-    "chinataiwan": "CHN - China",
+    "chinataiwan": "TWN - Taiwan",
     "chlienbanguc": "D - Germany",
     "chmaxeonia": "MKD - Macedonia",
     "chominicana": "DMA - Dominica",
@@ -382,6 +389,7 @@ NAT_NORM = {
     "cuba": "CUB - Cuba",
     "cyprus": "CYP - Cyprus",
     "czechrepublic": "CZE - Czech Republic",
+    "dailoan": "TWN - Taiwan",
     "dambia": "ZMB - Zambia",
     "denmark": "DNK - Denmark",
     "dimbabue": "ZWE - Zimbabwe",
@@ -434,6 +442,10 @@ NAT_NORM = {
     "hanquoc": "KOR - Korea (South)",
     "honduras": "HND - Honduras",
     "hondurat": "HND - Honduras",
+    "hongkong": "CHN - China",
+    "hungari": "HUN - Hungary",
+    "hungary": "HUN - Hungary",
+    "hunggari": "HUN - Hungary",
     "hylap": "GRC - Greece",
     "iaphanthuoclienhiepanh": "GBD - United Kingdom British Territories Citizen",
     "ibouti": "DJI - Djibouti",
@@ -454,6 +466,7 @@ NAT_NORM = {
     "jocan": "JOR - Jordan",
     "jordan": "JOR - Jordan",
     "kadacxtan": "KAZ - Kazakhstan",
+    "kampuchea": "KHM - Cambodia",
     "kazakhstan": "KAZ - Kazakhstan",
     "kenia": "KEN - Kenya",
     "kenya": "KEN - Kenya",
@@ -464,6 +477,10 @@ NAT_NORM = {
     "kosovo": "RKS - Kosovo",
     "kuwait": "KWT - Kuwait",
     "kyrgyzstan": "KGZ - Kyrgyzstan",
+    "lao": "LAO - Lao Peoples Democratic Republic",
+    "laopdr": "LAO - Lao Peoples Democratic Republic",
+    "laopeoplesdemocraticrepublic": "LAO - Lao Peoples Democratic Republic",
+    "laos": "LAO - Lao Peoples Democratic Republic",
     "latvia": "LVA - Latvia",
     "lebanon": "LBN - Lebanon",
     "lesotho": "LSO - Lesotho",
@@ -477,6 +494,8 @@ NAT_NORM = {
     "luxembourg": "LUX - Luxembourg",
     "luychxembua": "LUX - Luxembourg",
     "maagaxca": "MDG - Madagascar",
+    "macao": "CHN - China",
+    "macau": "CHN - China",
     "macedonia": "MKD - Macedonia",
     "madagascar": "MDG - Madagascar",
     "malaixia": "MYS - Malaysia",
@@ -586,6 +605,7 @@ NAT_NORM = {
     "switzerland": "CHE - Switzerland",
     "syria": "SYR - Syrian Arab Republic",
     "tagikixtan": "TJK - Tajikistan",
+    "taiwan": "TWN - Taiwan",
     "tajikistan": "TJK - Tajikistan",
     "taybannha": "ESP - Spain",
     "thailan": "THA - Thailand",
@@ -598,7 +618,7 @@ NAT_NORM = {
     "togo": "TGO - Togo",
     "tonga": "TON - Tonga",
     "trungquoc": "CHN - China",
-    "trungquocailoan": "CHN - China",
+    "trungquocailoan": "TWN - Taiwan",
     "tunidi": "TUN - Tunisia",
     "tunisia": "TUN - Tunisia",
     "tuocmenixtan": "TKM - Turkmenistan",
@@ -658,7 +678,7 @@ def lookup_nat_kbtt(raw):
     if key in NAT_NORM:
         return NAT_NORM[key]
     # already in CODE - Name form?
-    if _re.match(r'^[A-Z]{2,3} - ', raw):
+    if _re.match(r'^[A-Z][A-Z-]{0,2} - ', raw):
         return raw
     return raw  # unknown -> keep original (sẽ hiện cảnh báo)
 
@@ -904,7 +924,7 @@ def validate_guests(df):
             qt = str(_gv(row, 'QUỐC TỊCH') or '').strip()
             if not qt:
                 add('🔴', 'Thiếu quốc tịch')
-            elif not _re.match(r'^[A-Z]{2,3} - ', str(lookup_nat_kbtt(qt))):
+            elif not _re.match(r'^[A-Z][A-Z-]{0,2} - ', str(lookup_nat_kbtt(qt))):   # mã 1–3 ký tự như danh mục KBTT: "D - Germany", "SC- - Scotland"
                 add('🟡', f'Quốc tịch chưa có mã: "{qt}"')
     return pd.DataFrame(issues, columns=['Mức độ', 'Dòng', 'Họ tên', 'Phòng', 'Vấn đề'])
 
@@ -4806,7 +4826,7 @@ def _render_daily():
                         unknown_nats = []
                         for q in df_intl.get('QUỐC TỊCH', pd.Series([], dtype=str)).dropna().unique():
                             mapped = lookup_nat_kbtt(q)
-                            if not _re.match(r'^[A-Z]{2,3} - ', str(mapped)):
+                            if not _re.match(r'^[A-Z][A-Z-]{0,2} - ', str(mapped)):
                                 unknown_nats.append(str(q))
                         # Thống kê phục vụ báo cáo ngày cho quản lý
                         _nat_top = (df.get('QUỐC TỊCH', pd.Series(dtype=str)).dropna().astype(str)
