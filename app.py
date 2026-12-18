@@ -678,7 +678,7 @@ def lookup_nat_kbtt(raw):
     if key in NAT_NORM:
         return NAT_NORM[key]
     # already in CODE - Name form?
-    if _re.match(r'^[A-Z]{2,3} - ', raw):
+    if _re.match(r'^[A-Z][A-Z-]{0,2} - ', raw):
         return raw
     return raw  # unknown -> keep original (sẽ hiện cảnh báo)
 
@@ -924,7 +924,7 @@ def validate_guests(df):
             qt = str(_gv(row, 'QUỐC TỊCH') or '').strip()
             if not qt:
                 add('🔴', 'Thiếu quốc tịch')
-            elif not _re.match(r'^[A-Z]{2,3} - ', str(lookup_nat_kbtt(qt))):
+            elif not _re.match(r'^[A-Z][A-Z-]{0,2} - ', str(lookup_nat_kbtt(qt))):   # mã 1–3 ký tự như danh mục KBTT: "D - Germany", "SC- - Scotland"
                 add('🟡', f'Quốc tịch chưa có mã: "{qt}"')
     return pd.DataFrame(issues, columns=['Mức độ', 'Dòng', 'Họ tên', 'Phòng', 'Vấn đề'])
 
@@ -4826,7 +4826,7 @@ def _render_daily():
                         unknown_nats = []
                         for q in df_intl.get('QUỐC TỊCH', pd.Series([], dtype=str)).dropna().unique():
                             mapped = lookup_nat_kbtt(q)
-                            if not _re.match(r'^[A-Z]{2,3} - ', str(mapped)):
+                            if not _re.match(r'^[A-Z][A-Z-]{0,2} - ', str(mapped)):
                                 unknown_nats.append(str(q))
                         # Thống kê phục vụ báo cáo ngày cho quản lý
                         _nat_top = (df.get('QUỐC TỊCH', pd.Series(dtype=str)).dropna().astype(str)
