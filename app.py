@@ -890,6 +890,9 @@ def _to_date(v):
     t = pd.to_datetime(str(v).strip(), dayfirst=True, errors='coerce')
     return None if pd.isna(t) else t.date()
 
+STAR_MSG_NAME = 'Tên có dấu * — app không tự sửa, sửa ở file gốc trước khi nộp'
+STAR_MSG_ID = 'Số giấy tờ có dấu *: "{}" — app không tự sửa, sửa ở file gốc trước khi nộp'
+
 def validate_guests(df):
     """Kiểm tra chất lượng dữ liệu khách TRƯỚC khi nộp hồ sơ KBTT/VNM/ĐK14.
     🔴 = lỗi dễ khiến công an trả hồ sơ · 🟡 = nên kiểm tra lại trước khi nộp."""
@@ -904,10 +907,15 @@ def validate_guests(df):
                            'Phòng': sp, 'Vấn đề': msg})
         if not ht:
             add('🔴', 'Thiếu họ tên')
+        # Dấu * trong tên / số giấy tờ (đánh dấu nội bộ của PMS…) — CHỈ BÁO, không tự sửa: lễ tân sửa ở file gốc
+        elif '*' in ht:
+            add('🔴', STAR_MSG_NAME)
         sg = str(_gv(row, 'SỐ GIẤY TỜ') or '').strip()
         if not sg:
             add('🔴' if intl else '🟡',
                 'Thiếu số giấy tờ' + (' (hộ chiếu bắt buộc cho KBTT)' if intl else ''))
+        elif '*' in sg:
+            add('🔴', STAR_MSG_ID.format(sg))
         elif intl and not _re.fullmatch(r'[A-Za-z0-9]{4,15}', sg.replace(' ', '')):
             add('🟡', f'Số hộ chiếu có ký tự lạ: "{sg}"')
         if _gv(row, 'NGÀY SINH') is None:
@@ -927,6 +935,32 @@ def validate_guests(df):
             elif not _re.match(r'^[A-Z][A-Z-]{0,2} - ', str(lookup_nat_kbtt(qt))):   # mã 1–3 ký tự như danh mục KBTT: "D - Germany", "SC- - Scotland"
                 add('🟡', f'Quốc tịch chưa có mã: "{qt}"')
     return pd.DataFrame(issues, columns=['Mức độ', 'Dòng', 'Họ tên', 'Phòng', 'Vấn đề'])
+
+def star_hits(issues_df, dk14_issues):
+    """Gom các dòng có dấu * trong tên / số giấy tờ từ file khách (bảng kiểm tra) và file IH (nhật ký ĐK14)
+    thành 1 danh sách để báo riêng ở đầu kết quả. Chỉ đọc lại thông báo đã có — không sửa dữ liệu."""
+    out = []
+    def _where(msg):
+        w = ['Tên'] if STAR_MSG_NAME in msg else []
+        w += [f'Số giấy tờ "{m}"' for m in _re.findall(r'Số giấy tờ có dấu \*: "(.*?)"', msg)]
+        return ' · '.join(w)
+    if issues_df is not None and len(issues_df):
+        for _, r in issues_df.iterrows():
+            if 'dấu *' in str(r['Vấn đề']):
+                out.append({'File': 'File khách (XLSX)', 'Dòng': r['Dòng'], 'Phòng': r['Phòng'] or '—',
+                            'Họ tên': r['Họ tên'], 'Có dấu * ở': _where(str(r['Vấn đề']))})
+    for kind, line, name, msg in (dk14_issues or []):
+        if 'dấu *' in str(msg):
+            out.append({'File': 'File IH (ĐK14)', 'Dòng': line, 'Phòng': '—', 'Họ tên': name, 'Có dấu * ở': _where(str(msg))})
+    # file khách: tên và số giấy tờ là 2 thông báo riêng → gộp thành 1 dòng cho mỗi khách
+    merged = {}
+    for h in out:
+        k = (h['File'], h['Dòng'])
+        if k in merged:
+            merged[k]['Có dấu * ở'] += ' · ' + h['Có dấu * ở']
+        else:
+            merged[k] = h
+    return list(merged.values())
 
 def check_visa_expiry(df_intl, visa_map=None):
     """Gom hạn tạm trú/visa từng khách quốc tế — CHỈ tin dữ liệu từ file Visa
@@ -1646,6 +1680,8 @@ def _dk_transform(rows, default_notifier, default_checkin):
         name = name_str.strip()
         if name_str != name:
             note.append('Trim khoảng trắng tên')
+        if '*' in name:                                  # chỉ báo, giữ nguyên tên trong sổ
+            note.append(STAR_MSG_NAME)
         gender = _dk_map_gender(get(row, 'gender'))
         dob = _dk_fmt_date(get(row, 'dob'))
         if not dob:
@@ -1673,6 +1709,8 @@ def _dk_transform(rows, default_notifier, default_checkin):
             note.append(f'Số giấy tờ "{id_num}" trùng dòng trước')
         else:
             seen_ids.add(id_num)
+        if '*' in id_num:                                # chỉ báo, giữ nguyên số giấy tờ trong sổ
+            note.append(STAR_MSG_ID.format(id_num))
 
         if 'addressDetail' in cols:
             addr = _dk_cell_str(get(row, 'addressDetail')).strip() or '   '
@@ -1692,7 +1730,9 @@ def _dk_transform(rows, default_notifier, default_checkin):
         notifier = _dk_cell_str(get(row, 'notifier')).strip() or default_notifier
 
         if note:
-            kind = 'fix' if any('→' in x or 'Trim' in x for x in note) else 'warn'
+            # có dấu * thì luôn là "Cần xem" (kể cả khi dòng đó cũng có chỗ đã tự sửa như trim khoảng trắng)
+            kind = ('warn' if any('dấu *' in x for x in note)
+                    else 'fix' if any('→' in x or 'Trim' in x for x in note) else 'warn')
             issues.append((kind, i + 1, name, ' · '.join(note)))
         data.append([stt, name,
                      dob if gender == 'Nam' else '', dob if gender == 'Nữ' else '',
@@ -4613,6 +4653,8 @@ def _daily_bar(bar_box, _dr):
     if _dr.get('has_dk14'):
         _n_w = sum(1 for t, *_ in (_dr.get('dk14_issues') or []) if t == 'warn')
         _chips.append(('warn', f'ĐK14: {_n_w} cần xem') if _n_w else ('ok', 'ĐK14 sạch'))
+    if _dr.get('star_hits'):
+        _chips.append(('err', f"{len(_dr['star_hits'])} dòng có dấu *"))
     if _dr.get('checkin_file'):
         _chips.append(('ok', f"Check-in {_dr['checkin']['total']} khách") if _dr.get('checkin')
                       else ('err', 'Check-in: không đọc được'))
@@ -4864,6 +4906,7 @@ def _render_daily():
                                        'visa_skipped_vn': visa_map.get('skipped_vn', 0) if isinstance(visa_map, dict) else 0,
                                        'kbtt_invalid_ids': kbtt_invalid_ids,
                                        'vnm_ward_unmatched': vnm_ward_unmatched})
+                    _daily['star_hits'] = star_hits(_issues, _daily.get('dk14_issues'))
                     st.session_state['daily_results'] = _daily
                     st.session_state['daily_edit'] = False   # xong → gập form, kết quả lên đầu trang
                     _scroll_top = True
@@ -4925,6 +4968,13 @@ def _render_daily():
         _daily_bar(bar_box, _dr)
         if _scroll_top:
             _flow_scroll_top()
+        # ── Dấu * trong tên / số giấy tờ: báo riêng ở đầu kết quả, KHÔNG tự sửa (file tạo ra giữ nguyên chữ gốc) ──
+        _stars = _dr.get('star_hits') or []
+        if _stars:
+            st.error(f"**{len(_stars)}** dòng có dấu **\\*** trong tên hoặc số giấy tờ. App **không tự sửa** — các file "
+                     "tạo ra vẫn giữ nguyên chữ gốc; hãy sửa trong file gốc rồi chạy lại trước khi nộp hồ sơ.",
+                     icon=":material/error:")
+            st.dataframe(pd.DataFrame(_stars), use_container_width=True, hide_index=True)
         if _dr['has_xlsx']:
             st.markdown('<div class="section-label"><span class="mi">table_view</span>Kết quả file khách (XLSX)</div>',
                         unsafe_allow_html=True)
