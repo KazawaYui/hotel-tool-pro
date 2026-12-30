@@ -673,7 +673,8 @@ def lookup_nat_kbtt(raw):
     key = _norm_nat(raw)
     # "Đức" và "Úc" cùng chuẩn hoá thành "uc" (chữ Đ không có dạng tách dấu nên bị bỏ) → nhìn chữ Đ gốc để phân biệt:
     # có Đ = Đức (Germany, theo bảng); không có Đ = Úc (Australia). Trước đây khách Úc bị ra "D - Germany".
-    if key == 'uc' and 'đ' not in raw.lower():
+    # Chữ "Ð" (Eth, U+00D0) nhìn y hệt "Đ" và chính PMS dùng nó trong tiêu đề cột ("NGÀY ÐI") → cũng phải tính là Đ.
+    if key == 'uc' and not any(c in raw.lower() for c in 'đð'):
         return NAT_NORM['australia']
     if key in NAT_NORM:
         return NAT_NORM[key]
@@ -905,6 +906,11 @@ def validate_guests(df):
         def add(sev, msg):
             issues.append({'Mức độ': sev, 'Dòng': line, 'Họ tên': ht or '(trống)',
                            'Phòng': sp, 'Vấn đề': msg})
+        # Hồ sơ được tách theo giá trị ĐÚNG NGUYÊN VĂN của cột này → giá trị khác thì khách
+        # không vào KBTT lẫn VNM; phải báo, không để rơi khách trong im lặng.
+        if row.get('LOẠI KHÁCH') not in ('Quốc tế', 'Việt Nam'):
+            add('🔴', f'LOẠI KHÁCH "{_txt(row.get("LOẠI KHÁCH"))}" không phải "Quốc tế"/"Việt Nam" '
+                     '— khách KHÔNG có trong file KBTT lẫn VNM')
         if not ht:
             add('🔴', 'Thiếu họ tên')
         # Dấu * trong tên / số giấy tờ (đánh dấu nội bộ của PMS…) — CHỈ BÁO, không tự sửa: lễ tân sửa ở file gốc
@@ -1146,6 +1152,11 @@ def split_connecting_room_prices(xlsx_bytes):
             total_a, total_b = _total(rows_a), _total(rows_b)
             if not ((total_a > 0) != (total_b > 0)):
                 continue  # cả 2 đều có giá, hoặc cả 2 đều 0 — không đụng vào
+            # Giá của phòng nằm rải trên NHIỀU dòng khách → không có dòng nào giữ đủ tổng để
+            # sửa; nếu vẫn điền phần chia cho phòng kia thì tổng tiền bị đội lên → giữ nguyên.
+            if not any(ws.cell(r, ci_gia).value == (total_a or total_b)
+                       for r in (rows_a if total_a > 0 else rows_b)):
+                continue
             nonzero_room, nonzero_rows, nonzero_total = (
                 (room_a, rows_a, total_a) if total_a > 0 else (room_b, rows_b, total_b))
             zero_room, zero_rows = (room_b, rows_b) if nonzero_room == room_a else (room_a, rows_a)
@@ -1452,6 +1463,11 @@ def build_vnm(df_vn):
             sg=make_code('GKS',ns); lg='9 - Giấy Tờ Khác'; ten_giay='giấy khai sinh'; gks_cnt+=1
         elif is_gbl:
             sg=make_code('GBL',ns); lg='9 - Giấy Tờ Khác'; ten_giay='giấy bảo lãnh'; gbl_cnt+=1
+        elif sg_raw.upper().startswith(('GKA','GBS')):
+            # GKA/GBS cũng là mã tạm nội bộ (KBTT đã coi như vậy) — trước đây rơi xuống nhánh
+            # "bắt đầu bằng chữ" và bị khai là "4 - Hộ chiếu" với số "GKA". Ghi Giấy Tờ Khác như GKS/GBL.
+            _pfx=sg_raw.upper()[:3]
+            sg=make_code(_pfx,ns); lg='9 - Giấy Tờ Khác'; ten_giay='giấy tờ khác'
         elif sg_raw and sg_raw[0].isalpha():
             # Số giấy tờ bắt đầu bằng chữ cái (vd: P02628567) → là hộ chiếu
             sg=sg_raw; lg='4 - Hộ chiếu'
@@ -2503,6 +2519,16 @@ def lookup_ward_vnm(raw, prov_display=None):
             prov_code = m.group(1)
     if prov_code:
         scoped = [d for c, d in cands if c == prov_code]
+        if len(scoped) > 1:
+            # Cùng tỉnh có các xã chỉ khác nhau ở DẤU (Cẩm Giang / Cẩm Giàng, Thanh An / Thạnh An)
+            # → so lại CÓ DẤU; vẫn không ra đúng 1 kết quả thì trả raw, không đoán.
+            def _accented(x):
+                x = _ud.normalize('NFC', str(x)).lower().replace('ð', 'đ')
+                x = _re.sub(r'^\s*\d+\s*-\s*', '', x)
+                return _re.sub(r'^(xã|phường|thị trấn|đặc khu)\s+', '', x.strip()).strip()
+            scoped = [d for d in scoped if _accented(d) == _accented(raw)]
+            if len(scoped) != 1:
+                return raw, False, None
         if scoped:
             return scoped[0], True, None
     if len(cands) == 1:
@@ -2510,7 +2536,7 @@ def lookup_ward_vnm(raw, prov_display=None):
         return d, True, (None if prov_display else prov_by_code.get(c))
     return raw, False, None
 
-def build_regcards(xlsx_bytes, only_main=True):
+def build_regcards(xlsx_bytes):
     """Tạo PDF regcard hàng loạt, gộp theo Conf# (đoàn nhiều phòng → 1 regcard,
     các số phòng gộp chung vào ô Room No)."""
     df = pd.read_excel(io.BytesIO(xlsx_bytes))
@@ -4416,8 +4442,12 @@ def _render_dashboard():
     # tế đang ở và sắp trả phòng, chính xác hơn số đếm từ file XLSX (ARR ngày cũ,
     # khách trong đó đã nằm sẵn trong IH). XLSX vẫn dùng cho kiểm tra dữ liệu,
     # cảnh báo, visa ở các thẻ khác. Check-in lấy từ Arrival List (Xử lý hàng ngày).
-    _cnt = (_d or {}).get('dk14_stats') or (_p_daily.get('summary') or {}).get('dk14')
-    _cnt_live = bool((_d or {}).get('dk14_stats'))
+    # Tab để mở qua đêm: số trong phiên là của HÔM QUA → bỏ, không hiện dưới nhãn "hôm nay" (như Check-in bên dưới).
+    _dk_ses = (_d or {}).get('dk14_stats')
+    if _dk_ses and _dk_ses.get('date') != today_vn().isoformat():
+        _dk_ses = None
+    _cnt = _dk_ses or (_p_daily.get('summary') or {}).get('dk14')
+    _cnt_live = bool(_dk_ses)
     # Check-in: đếm từ Arrival List ở Xử lý hàng ngày (cách đếm của công cụ Đếm Khách & Phòng). Chỉ nhận số đếm
     # TRONG HÔM NAY — tab để mở qua đêm không được hiện số của hôm qua.
     _cin = (_d or {}).get('checkin') or (_p_daily.get('summary') or {}).get('checkin')
@@ -5187,16 +5217,13 @@ def _render_regcard():
         with st.container(border=True):
             rc_file = st.file_uploader("File Excel dữ liệu booking (.xlsx)", type=['xlsx'], key="rc_xlsx")
 
-            only_main = st.checkbox("Chỉ tạo cho khách chính (có mã Conf#)", value=True,
-                                    help="Bỏ chọn để tạo regcard cho tất cả khách, kể cả khách đi cùng phòng")
-
         st.write("")
 
         if st.button("Tạo Regcard PDF + file ARR", icon=":material/print:", type="primary", disabled=rc_file is None, use_container_width=True):
             with st.spinner("Đang tạo Regcard PDF và file ARR..."):
                 try:
                     rc_bytes = rc_file.read()
-                    pdf_data, count = build_regcards(rc_bytes, only_main=only_main)
+                    pdf_data, count = build_regcards(rc_bytes)
 
                     # Tạo file ARR từ cùng file đầu vào (lỗi ARR không làm hỏng PDF)
                     arr_bytes, arr_stats, arr_err = None, None, None
@@ -5211,7 +5238,7 @@ def _render_regcard():
                         'arr': arr_bytes, 'arr_stats': arr_stats, 'arr_err': arr_err,
                         'date': today_vn().strftime('%d_%m'),
                         'arr_date': today_vn().strftime('%d.%m.%Y'),
-                        'used': {'file': rc_file.name, 'only_main': only_main},
+                        'used': {'file': rc_file.name},
                     }
                     st.session_state['rc_edit'] = False   # xong → gập form, kết quả lên đầu trang
                     _scroll_top = True
@@ -5237,8 +5264,7 @@ def _render_regcard():
             _u = _res.get('used') or {}
             with head_box:
                 _flow_head('rc', ('Tải file', 'Tạo Regcard', 'Kết quả'), [
-                    ('File', _u.get('file')),
-                    ('Phạm vi', ('chỉ khách chính' if _u['only_main'] else 'tất cả khách') if 'only_main' in _u else None)])
+                    ('File', _u.get('file'))])
             _rc_bar(bar_box, _res)
             if _scroll_top:
                 _flow_scroll_top()
