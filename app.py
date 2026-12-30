@@ -673,7 +673,8 @@ def lookup_nat_kbtt(raw):
     key = _norm_nat(raw)
     # "Đức" và "Úc" cùng chuẩn hoá thành "uc" (chữ Đ không có dạng tách dấu nên bị bỏ) → nhìn chữ Đ gốc để phân biệt:
     # có Đ = Đức (Germany, theo bảng); không có Đ = Úc (Australia). Trước đây khách Úc bị ra "D - Germany".
-    if key == 'uc' and 'đ' not in raw.lower():
+    # Chữ "Ð" (Eth, U+00D0) nhìn y hệt "Đ" và chính PMS dùng nó trong tiêu đề cột ("NGÀY ÐI") → cũng phải tính là Đ.
+    if key == 'uc' and not any(c in raw.lower() for c in 'đð'):
         return NAT_NORM['australia']
     if key in NAT_NORM:
         return NAT_NORM[key]
@@ -905,6 +906,11 @@ def validate_guests(df):
         def add(sev, msg):
             issues.append({'Mức độ': sev, 'Dòng': line, 'Họ tên': ht or '(trống)',
                            'Phòng': sp, 'Vấn đề': msg})
+        # Hồ sơ được tách theo giá trị ĐÚNG NGUYÊN VĂN của cột này → giá trị khác thì khách
+        # không vào KBTT lẫn VNM; phải báo, không để rơi khách trong im lặng.
+        if row.get('LOẠI KHÁCH') not in ('Quốc tế', 'Việt Nam'):
+            add('🔴', f'LOẠI KHÁCH "{_txt(row.get("LOẠI KHÁCH"))}" không phải "Quốc tế"/"Việt Nam" '
+                     '— khách KHÔNG có trong file KBTT lẫn VNM')
         if not ht:
             add('🔴', 'Thiếu họ tên')
         # Dấu * trong tên / số giấy tờ (đánh dấu nội bộ của PMS…) — CHỈ BÁO, không tự sửa: lễ tân sửa ở file gốc
@@ -1146,6 +1152,11 @@ def split_connecting_room_prices(xlsx_bytes):
             total_a, total_b = _total(rows_a), _total(rows_b)
             if not ((total_a > 0) != (total_b > 0)):
                 continue  # cả 2 đều có giá, hoặc cả 2 đều 0 — không đụng vào
+            # Giá của phòng nằm rải trên NHIỀU dòng khách → không có dòng nào giữ đủ tổng để
+            # sửa; nếu vẫn điền phần chia cho phòng kia thì tổng tiền bị đội lên → giữ nguyên.
+            if not any(ws.cell(r, ci_gia).value == (total_a or total_b)
+                       for r in (rows_a if total_a > 0 else rows_b)):
+                continue
             nonzero_room, nonzero_rows, nonzero_total = (
                 (room_a, rows_a, total_a) if total_a > 0 else (room_b, rows_b, total_b))
             zero_room, zero_rows = (room_b, rows_b) if nonzero_room == room_a else (room_a, rows_a)
@@ -2503,6 +2514,16 @@ def lookup_ward_vnm(raw, prov_display=None):
             prov_code = m.group(1)
     if prov_code:
         scoped = [d for c, d in cands if c == prov_code]
+        if len(scoped) > 1:
+            # Cùng tỉnh có các xã chỉ khác nhau ở DẤU (Cẩm Giang / Cẩm Giàng, Thanh An / Thạnh An)
+            # → so lại CÓ DẤU; vẫn không ra đúng 1 kết quả thì trả raw, không đoán.
+            def _accented(x):
+                x = _ud.normalize('NFC', str(x)).lower().replace('ð', 'đ')
+                x = _re.sub(r'^\s*\d+\s*-\s*', '', x)
+                return _re.sub(r'^(xã|phường|thị trấn|đặc khu)\s+', '', x.strip()).strip()
+            scoped = [d for d in scoped if _accented(d) == _accented(raw)]
+            if len(scoped) != 1:
+                return raw, False, None
         if scoped:
             return scoped[0], True, None
     if len(cands) == 1:
@@ -4416,8 +4437,12 @@ def _render_dashboard():
     # tế đang ở và sắp trả phòng, chính xác hơn số đếm từ file XLSX (ARR ngày cũ,
     # khách trong đó đã nằm sẵn trong IH). XLSX vẫn dùng cho kiểm tra dữ liệu,
     # cảnh báo, visa ở các thẻ khác. Check-in lấy từ Arrival List (Xử lý hàng ngày).
-    _cnt = (_d or {}).get('dk14_stats') or (_p_daily.get('summary') or {}).get('dk14')
-    _cnt_live = bool((_d or {}).get('dk14_stats'))
+    # Tab để mở qua đêm: số trong phiên là của HÔM QUA → bỏ, không hiện dưới nhãn "hôm nay" (như Check-in bên dưới).
+    _dk_ses = (_d or {}).get('dk14_stats')
+    if _dk_ses and _dk_ses.get('date') != today_vn().isoformat():
+        _dk_ses = None
+    _cnt = _dk_ses or (_p_daily.get('summary') or {}).get('dk14')
+    _cnt_live = bool(_dk_ses)
     # Check-in: đếm từ Arrival List ở Xử lý hàng ngày (cách đếm của công cụ Đếm Khách & Phòng). Chỉ nhận số đếm
     # TRONG HÔM NAY — tab để mở qua đêm không được hiện số của hôm qua.
     _cin = (_d or {}).get('checkin') or (_p_daily.get('summary') or {}).get('checkin')
