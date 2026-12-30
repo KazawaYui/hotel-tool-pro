@@ -1463,6 +1463,11 @@ def build_vnm(df_vn):
             sg=make_code('GKS',ns); lg='9 - Giấy Tờ Khác'; ten_giay='giấy khai sinh'; gks_cnt+=1
         elif is_gbl:
             sg=make_code('GBL',ns); lg='9 - Giấy Tờ Khác'; ten_giay='giấy bảo lãnh'; gbl_cnt+=1
+        elif sg_raw.upper().startswith(('GKA','GBS')):
+            # GKA/GBS cũng là mã tạm nội bộ (KBTT đã coi như vậy) — trước đây rơi xuống nhánh
+            # "bắt đầu bằng chữ" và bị khai là "4 - Hộ chiếu" với số "GKA". Ghi Giấy Tờ Khác như GKS/GBL.
+            _pfx=sg_raw.upper()[:3]
+            sg=make_code(_pfx,ns); lg='9 - Giấy Tờ Khác'; ten_giay='giấy tờ khác'
         elif sg_raw and sg_raw[0].isalpha():
             # Số giấy tờ bắt đầu bằng chữ cái (vd: P02628567) → là hộ chiếu
             sg=sg_raw; lg='4 - Hộ chiếu'
@@ -2531,7 +2536,7 @@ def lookup_ward_vnm(raw, prov_display=None):
         return d, True, (None if prov_display else prov_by_code.get(c))
     return raw, False, None
 
-def build_regcards(xlsx_bytes, only_main=True):
+def build_regcards(xlsx_bytes):
     """Tạo PDF regcard hàng loạt, gộp theo Conf# (đoàn nhiều phòng → 1 regcard,
     các số phòng gộp chung vào ô Room No)."""
     df = pd.read_excel(io.BytesIO(xlsx_bytes))
@@ -5212,16 +5217,13 @@ def _render_regcard():
         with st.container(border=True):
             rc_file = st.file_uploader("File Excel dữ liệu booking (.xlsx)", type=['xlsx'], key="rc_xlsx")
 
-            only_main = st.checkbox("Chỉ tạo cho khách chính (có mã Conf#)", value=True,
-                                    help="Bỏ chọn để tạo regcard cho tất cả khách, kể cả khách đi cùng phòng")
-
         st.write("")
 
         if st.button("Tạo Regcard PDF + file ARR", icon=":material/print:", type="primary", disabled=rc_file is None, use_container_width=True):
             with st.spinner("Đang tạo Regcard PDF và file ARR..."):
                 try:
                     rc_bytes = rc_file.read()
-                    pdf_data, count = build_regcards(rc_bytes, only_main=only_main)
+                    pdf_data, count = build_regcards(rc_bytes)
 
                     # Tạo file ARR từ cùng file đầu vào (lỗi ARR không làm hỏng PDF)
                     arr_bytes, arr_stats, arr_err = None, None, None
@@ -5236,7 +5238,7 @@ def _render_regcard():
                         'arr': arr_bytes, 'arr_stats': arr_stats, 'arr_err': arr_err,
                         'date': today_vn().strftime('%d_%m'),
                         'arr_date': today_vn().strftime('%d.%m.%Y'),
-                        'used': {'file': rc_file.name, 'only_main': only_main},
+                        'used': {'file': rc_file.name},
                     }
                     st.session_state['rc_edit'] = False   # xong → gập form, kết quả lên đầu trang
                     _scroll_top = True
@@ -5262,8 +5264,7 @@ def _render_regcard():
             _u = _res.get('used') or {}
             with head_box:
                 _flow_head('rc', ('Tải file', 'Tạo Regcard', 'Kết quả'), [
-                    ('File', _u.get('file')),
-                    ('Phạm vi', ('chỉ khách chính' if _u['only_main'] else 'tất cả khách') if 'only_main' in _u else None)])
+                    ('File', _u.get('file'))])
             _rc_bar(bar_box, _res)
             if _scroll_top:
                 _flow_scroll_top()
